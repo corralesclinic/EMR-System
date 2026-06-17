@@ -1,6 +1,6 @@
 (function () {
   const productionApiUrl = 'https://emrsystem.up.railway.app';
-  const googleClientId = '745311488374-q7j7ggcbvrvin3qu2ahuq80akmbtmtvp.apps.googleusercontent.com';
+  const googleClientId = '799897950608-ie0i64b9i02ori6i32srku6aja0s73oo.apps.googleusercontent.com';
   const hostname = window.location.hostname;
   const isLocalhost = ['localhost', '127.0.0.1'].includes(hostname);
   const apiBaseUrl = isLocalhost
