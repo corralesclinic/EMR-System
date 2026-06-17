@@ -104,6 +104,35 @@ test('password revision rules reject weak passwords and accept a compliant passw
   assert.equal(server.getPasswordValidationMessage('StrongPass1!'), '');
 });
 
+test('patient validation helper rejects invalid profile values with specific messages', () => {
+  const validPatientInput = {
+    firstName: 'Maria',
+    middleName: 'Santos',
+    lastName: 'Reyes',
+    dateOfBirth: '1990-05-10',
+    sex: 'female',
+    civilStatus: 'single',
+    address: '123 Clinic Street',
+    address2: 'Room 2',
+    mobile: '09171234567',
+    philhealthNumber: '123456789012',
+    nationalIdNumber: '1234567890123456',
+    securityQuestion: 'What is your first pet name?',
+    securityAnswer: 'Mingming',
+  };
+
+  assert.equal(server.getPatientInputValidationMessage(validPatientInput), '');
+  assert.equal(server.getPatientInputValidationMessage({ ...validPatientInput, dateOfBirth: '2024-02-30' }), 'Date of birth must be a valid calendar date.');
+  assert.equal(server.getPatientInputValidationMessage({ ...validPatientInput, dateOfBirth: '2999-01-01' }), 'Date of birth cannot be in the future.');
+  assert.equal(server.getPatientInputValidationMessage({ ...validPatientInput, address: '' }), 'Address is required.');
+  assert.equal(server.getPatientInputValidationMessage({ ...validPatientInput, address: 'A'.repeat(201) }), 'Address must be 200 characters or fewer.');
+  assert.equal(server.getPatientInputValidationMessage({ ...validPatientInput, mobile: '0917ABC' }), 'Mobile number can only contain numbers.');
+  assert.equal(server.getPatientInputValidationMessage({ ...validPatientInput, philhealthNumber: 'PH123' }), 'PhilHealth number can only contain numbers.');
+  assert.equal(server.getPatientInputValidationMessage({ ...validPatientInput, nationalIdNumber: 'ID123' }), 'National ID number can only contain numbers.');
+  assert.equal(server.getPatientInputValidationMessage({ ...validPatientInput, securityQuestion: 'Q'.repeat(161) }), 'Security question must be 160 characters or fewer.');
+  assert.equal(server.getPatientInputValidationMessage({ ...validPatientInput, securityAnswer: 'A'.repeat(121) }), 'Security answer must be 120 characters or fewer.');
+});
+
 test('public user response omits internal account fields', () => {
   const publicUser = server.toPublicUser({
     id: 7,
@@ -248,6 +277,32 @@ test('registration page exposes National ID OCR and separated address fields for
   assertIncludes(html, 'id="addressZipCode"', 'Registration page has ZIP Code address field');
   assertIncludes(html, 'splitOcrAddress', 'Registration page attempts best-effort OCR address splitting');
   assertIncludes(html, 'Please upload a clear physical Philippine National ID or fill the form manually.', 'OCR failure copy preserves manual registration path');
+});
+
+test('public registration shows the exact unmet password restriction on submit', () => {
+  const html = readProjectFile('register.html');
+  const passwordMessageFunction = extractFunctionBlock(html, 'showPasswordRestrictionMessage');
+  const submitValidationBlock = extractBetween(html, "regForm.addEventListener('submit'", 'const payload = {', 'Registration submit validation block is present');
+  const passwordValidationBlock = extractBetween(
+    submitValidationBlock,
+    'const passwordMessage = getPasswordValidationMessage(password);',
+    'if (password !== confirmPassword)',
+    'Registration password validation block is present before password confirmation validation'
+  );
+  const firstPasswordMessageClearIndex = submitValidationBlock.indexOf("showPasswordRestrictionMessage('');");
+  const emailValidationIndex = submitValidationBlock.indexOf('if (!isValidEmail(email))');
+
+  assertIncludes(html, 'id="passwordRestrictionMessage"', 'Registration page has a dedicated password restriction message element');
+  assertIncludes(passwordMessageFunction, "passwordRestrictionMessage.textContent = message ? `❌ ${message}` : '';", 'Password restriction message renders the exact failed rule');
+  assertIncludes(submitValidationBlock, 'const passwordMessage = getPasswordValidationMessage(password);', 'Registration submit checks the shared password rule helper');
+  assert.ok(
+    firstPasswordMessageClearIndex !== -1 && firstPasswordMessageClearIndex < emailValidationIndex,
+    'Registration submit clears stale password restriction messages before email validation can return'
+  );
+  assertIncludes(submitValidationBlock, 'showPasswordRestrictionMessage(passwordMessage);', 'Registration submit displays the failed password rule');
+  assertIncludes(submitValidationBlock, "showPasswordRestrictionMessage('');", 'Registration submit clears password restriction message after a valid password');
+  assertIncludes(submitValidationBlock, 'setHint(`❌ ${passwordMessage}`, true);', 'Registration submit also keeps the failed password rule in the form hint');
+  assertIncludes(passwordValidationBlock, 'return;', 'Registration stops submission when password validation fails');
 });
 
 test('frontend exposes Google Identity Services sign-in when configured', () => {
@@ -622,6 +677,97 @@ test('patient profile completion fixes SQL and validates medical identity fields
   assert.doesNotMatch(dashboardHtml, /id="mobile"[^>]*required/, 'Profile edit mobile field is optional');
   assertIncludes(adminHtml, 'Mobile Number (optional)', 'Admin patient creation labels mobile optional');
   assert.doesNotMatch(adminUsersRoute, /mobile,\s*dateOfBirth/, 'Admin-created patients no longer require mobile before date of birth');
+});
+
+test('patient dashboard validates profile completion before API submission', () => {
+  const html = readProjectFile('dashboard.html');
+  const profileCompletionHint = extractTaggedBlockById(html, 'p', 'profileCompletionHint');
+  const validationFunction = extractFunctionBlock(html, 'validateProfileCompletionPayload');
+  const submitFunction = extractFunctionBlock(html, 'submitProfileCompletion');
+  const profileValidationBlock = extractBetween(
+    submitFunction,
+    'const validationResult = validateProfileCompletionPayload(payload);',
+    'if (!form.checkValidity())',
+    'Profile completion validation block is present before native form validation'
+  );
+
+  assertIncludes(html, 'const DATE_ONLY_PATTERN = /^\\d{4}-\\d{2}-\\d{2}$/;', 'Dashboard defines the date-only validation pattern');
+  assertIncludes(html, "['completeMobile', 'completePhilhealth', 'completeNationalId'].forEach(id => bindInputSanitizer(id, sanitizeNumericInput));", 'Profile completion numeric fields sanitize non-digits while typing');
+  assertIncludes(html, "document.getElementById('completeDob')?.setAttribute('max', getLocalDateValue());", 'Profile completion date of birth cannot select future dates');
+  assertIncludes(profileCompletionHint, 'aria-live="polite"', 'Profile completion validation hint announces updates politely');
+  assertIncludes(validationFunction, "return { message: 'First name is required.', fieldId: 'completeFirstName' };", 'Profile completion requires first name');
+  assertIncludes(validationFunction, "return { message: 'First name can only contain letters.', fieldId: 'completeFirstName' };", 'Profile completion rejects invalid first name characters');
+  assertIncludes(validationFunction, "return { message: 'Middle name can only contain letters.', fieldId: 'completeMiddleName' };", 'Profile completion rejects invalid middle name characters');
+  assertIncludes(validationFunction, "return { message: 'Last name is required.', fieldId: 'completeLastName' };", 'Profile completion requires last name');
+  assertIncludes(validationFunction, "return { message: 'Last name can only contain letters.', fieldId: 'completeLastName' };", 'Profile completion rejects invalid last name characters');
+  assertIncludes(validationFunction, "return { message: 'Date of birth must be a valid calendar date.', fieldId: 'completeDob' };", 'Profile completion rejects impossible dates');
+  assertIncludes(validationFunction, "return { message: 'Date of birth cannot be in the future.', fieldId: 'completeDob' };", 'Profile completion rejects future birthdays');
+  assertIncludes(validationFunction, "return { message: 'Address is required.', fieldId: 'completeAddress' };", 'Profile completion requires address');
+  assertIncludes(validationFunction, "return { message: 'National ID number can only contain numbers.', fieldId: 'completeNationalId' };", 'Profile completion validates National ID as numeric');
+  assertIncludes(validationFunction, "return { message: 'Security question must be 160 characters or fewer.', fieldId: 'completeSecurityQuestion' };", 'Profile completion length-limits security question');
+  assert.ok(
+    validationFunction.indexOf("return { message: 'First name can only contain letters.', fieldId: 'completeFirstName' };") <
+      validationFunction.indexOf("return { message: 'Last name is required.', fieldId: 'completeLastName' };"),
+    'Profile completion validates first-name characters before moving to last name'
+  );
+  assert.ok(
+    validationFunction.indexOf("return { message: 'Middle name can only contain letters.', fieldId: 'completeMiddleName' };") <
+      validationFunction.indexOf("return { message: 'Last name is required.', fieldId: 'completeLastName' };"),
+    'Profile completion validates optional middle-name characters before moving to last name'
+  );
+  assertIncludes(submitFunction, 'const validationResult = validateProfileCompletionPayload(payload);', 'Profile completion submit uses the validation helper');
+  assertIncludes(submitFunction, 'focusProfileCompletionField(validationResult.fieldId);', 'Profile completion focuses the first invalid field');
+  assertIncludes(profileValidationBlock, 'return;', 'Profile completion stops submission when payload validation fails');
+  assert.ok(
+    submitFunction.indexOf(profileValidationBlock) < submitFunction.indexOf('fetch(`${API_BASE_URL}/api/patient/profile-completion`'),
+    'Profile completion validates payload before submitting to the API'
+  );
+});
+
+test('admin patient creation validates patient fields before API submission', () => {
+  const html = readProjectFile('admin-dashboard.html');
+  const adminAddUserForm = extractTaggedBlockById(html, 'form', 'adminAddUserForm');
+  const validationFunction = extractFunctionBlock(html, 'validateAdminPatientPayload');
+  const createUserFunction = extractFunctionBlock(html, 'createAdminUser');
+  const syncAddPatientAgeFunction = extractFunctionBlock(html, 'syncAddPatientAge');
+  const patientValidationBlock = extractBetween(
+    createUserFunction,
+    'const patientValidationMessage = validateAdminPatientPayload(payload);',
+    'try {',
+    'Admin patient validation block is present before API submission'
+  );
+
+  assertIncludes(adminAddUserForm, 'id="addPatientCivilStatus"', 'Admin patient creation includes a civil status field');
+  assertMatches(adminAddUserForm, /<select\b(?=[^>]*\bid=["']addPatientCivilStatus["'])/, 'Admin patient civil status is constrained to known values');
+  ['single', 'married', 'widowed', 'divorced', 'separated'].forEach((value) => {
+    assertIncludes(adminAddUserForm, `value="${value}"`, `Admin patient civil status includes ${value}`);
+  });
+  assertIncludes(validationFunction, "return 'First name is required.';", 'Admin patient validation requires first name');
+  assertIncludes(validationFunction, "return 'First name can only contain letters.';", 'Admin patient validation validates first name characters');
+  assertIncludes(validationFunction, "return 'Middle name can only contain letters.';", 'Admin patient validation validates optional middle name characters');
+  assertIncludes(validationFunction, "return 'Last name can only contain letters.';", 'Admin patient validation validates last name characters');
+  assertIncludes(validationFunction, "return 'Date of birth must be a valid calendar date.';", 'Admin patient validation rejects impossible dates');
+  assertIncludes(validationFunction, "return 'Date of birth cannot be in the future.';", 'Admin patient validation rejects future birthdays');
+  assertIncludes(validationFunction, "return 'Civil status is invalid.';", 'Admin patient validation restricts civil status');
+  assertIncludes(validationFunction, "return 'Address is required.';", 'Admin patient validation requires address');
+  assertIncludes(validationFunction, "return 'Mobile number can only contain numbers.';", 'Admin patient validation validates numeric mobile input');
+  assertIncludes(syncAddPatientAgeFunction, 'const today = getLocalDateValue();', 'Admin patient DOB checks use the local current date');
+  assertIncludes(createUserFunction, 'const patientValidationMessage = validateAdminPatientPayload(payload);', 'Admin create-user submit validates patient payload');
+  assertIncludes(createUserFunction, 'await showAppAlert(patientValidationMessage, {', 'Admin create-user submit shows patient validation message');
+  assertIncludes(createUserFunction, "title: 'Invalid Patient Details'", 'Admin patient validation uses a specific alert title');
+  assertIncludes(adminAddUserForm, 'novalidate', 'Admin add-user form bypasses native validation so custom patient alerts run first');
+  assertIncludes(createUserFunction, 'adminAddUserForm.checkValidity()', 'Admin create-user manually checks base form validity');
+  assertIncludes(createUserFunction, 'adminAddUserForm.reportValidity()', 'Admin create-user reports base form validity errors');
+  assertIncludes(patientValidationBlock, 'return;', 'Admin create-user stops submission when patient validation fails');
+  assert.ok(
+    createUserFunction.indexOf('const patientValidationMessage = validateAdminPatientPayload(payload);') <
+      createUserFunction.indexOf('adminAddUserForm.checkValidity()'),
+    'Admin create-user runs patient validation before manual native validity checks'
+  );
+  assert.ok(
+    createUserFunction.indexOf(patientValidationBlock) < createUserFunction.indexOf('fetch(`${API_BASE_URL}/api/admin/users?userId=${authUser.id}`'),
+    'Admin create-user validates patient payload before submitting to the API'
+  );
 });
 
 test('registration lifecycle reminders and local-first identity notifications are implemented', () => {
