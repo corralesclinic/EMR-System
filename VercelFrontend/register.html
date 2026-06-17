@@ -49,6 +49,7 @@
             <li>At least one special character</li>
           </ul>
         </div>
+        <p id="passwordRestrictionMessage" class="hint" aria-live="polite"></p>
 
         <div class="provider-setup-note">
           Google email/social media registration is prepared for provider setup. For this local revision, register with your email and verify using the generated verification link.
@@ -700,6 +701,13 @@
       return '';
     }
 
+    const passwordRestrictionMessage = document.getElementById('passwordRestrictionMessage');
+
+    function showPasswordRestrictionMessage(message) {
+      passwordRestrictionMessage.textContent = message ? `❌ ${message}` : '';
+      passwordRestrictionMessage.style.color = message ? 'var(--danger)' : 'var(--muted)';
+    }
+
     function sanitizeNameInput(value) {
       return String(value || '').replace(/[^\p{L}\s.'-]/gu, '');
     }
@@ -765,6 +773,7 @@
       const password = document.getElementById('password').value;
       const confirmPassword = document.getElementById('confirmPassword').value;
       const email = document.getElementById('email').value.trim();
+      showPasswordRestrictionMessage('');
 
       if (!isValidEmail(email)) {
         setHint('Please enter a valid email address.', true);
@@ -774,10 +783,13 @@
 
       const passwordMessage = getPasswordValidationMessage(password);
       if (passwordMessage) {
+        showPasswordRestrictionMessage(passwordMessage);
         setHint(`❌ ${passwordMessage}`, true);
         document.getElementById('password').focus();
         return;
       }
+
+      showPasswordRestrictionMessage('');
 
       if (password !== confirmPassword) {
         setHint('❌ Passwords do not match.', true);

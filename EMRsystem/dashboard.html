@@ -1025,7 +1025,7 @@
             <div class="field"><label for="completeSecurityQuestion">Security Question</label><input type="text" id="completeSecurityQuestion" required /></div>
             <div class="field"><label for="completeSecurityAnswer">Security Answer</label><input type="text" id="completeSecurityAnswer" required /></div>
             <button type="submit" class="primary">Save Patient Profile</button>
-            <p class="hint" id="profileCompletionHint"></p>
+            <p class="hint" id="profileCompletionHint" aria-live="polite"></p>
           </form>
         </div>
       </section>
@@ -1167,6 +1167,29 @@
       '15:00': '3:00 PM - 4:00 PM',
       '16:00': '4:00 PM - 5:00 PM',
     };
+
+    const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+    const allowedProfileSexValues = new Set(['male', 'female']);
+    const allowedProfileCivilStatusValues = new Set(['single', 'married', 'widowed', 'divorced', 'separated']);
+
+    function getDaysInMonth(year, month) {
+      return new Date(year, month, 0).getDate();
+    }
+
+    function parseDateOnly(dateString) {
+      const match = String(dateString || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!match) return null;
+      return {
+        year: Number(match[1]),
+        month: Number(match[2]),
+        day: Number(match[3]),
+      };
+    }
+
+    function isValidDateOnly(dateString) {
+      const parsedDate = parseDateOnly(dateString);
+      return Boolean(parsedDate && parsedDate.month >= 1 && parsedDate.month <= 12 && parsedDate.day >= 1 && parsedDate.day <= getDaysInMonth(parsedDate.year, parsedDate.month));
+    }
 
     function formatTimeSlot(slot) {
       return TIME_SLOT_LABELS[slot] || slot;
@@ -1341,6 +1364,66 @@
       }
     }
 
+    function sanitizeNumericInput(value) {
+      return String(value || '').replace(/\D/g, '');
+    }
+
+    function bindInputSanitizer(id, sanitizer) {
+      const input = document.getElementById(id);
+      if (!input) return;
+      input.addEventListener('input', () => {
+        const cleanValue = sanitizer(input.value);
+        if (input.value !== cleanValue) input.value = cleanValue;
+      });
+    }
+
+    function getProfileCompletionValue(id) {
+      return document.getElementById(id)?.value.trim() || '';
+    }
+
+    function focusProfileCompletionField(fieldId) {
+      const field = document.getElementById(fieldId);
+      if (field) field.focus();
+    }
+
+    function isDigitsOnly(value) {
+      return /^\d+$/.test(String(value || '').trim());
+    }
+
+    function isValidPersonName(value, { required = true } = {}) {
+      const text = String(value || '').trim();
+      if (!text) return !required;
+      return /^[\p{L}\s.'-]+$/u.test(text);
+    }
+
+    function validateProfileCompletionPayload(payload) {
+      if (!payload.firstName) return { message: 'First name is required.', fieldId: 'completeFirstName' };
+      if (!isValidPersonName(payload.firstName)) return { message: 'First name can only contain letters.', fieldId: 'completeFirstName' };
+      if (!isValidPersonName(payload.middleName, { required: false })) return { message: 'Middle name can only contain letters.', fieldId: 'completeMiddleName' };
+      if (!payload.lastName) return { message: 'Last name is required.', fieldId: 'completeLastName' };
+      if (!isValidPersonName(payload.lastName)) return { message: 'Last name can only contain letters.', fieldId: 'completeLastName' };
+      if (!payload.dateOfBirth) return { message: 'Date of birth is required.', fieldId: 'completeDob' };
+      if (!DATE_ONLY_PATTERN.test(payload.dateOfBirth)) return { message: 'Date of birth must use YYYY-MM-DD format.', fieldId: 'completeDob' };
+      if (!isValidDateOnly(payload.dateOfBirth)) return { message: 'Date of birth must be a valid calendar date.', fieldId: 'completeDob' };
+      if (payload.dateOfBirth > getLocalDateValue()) return { message: 'Date of birth cannot be in the future.', fieldId: 'completeDob' };
+      if (!allowedProfileSexValues.has(String(payload.sex || '').trim().toLowerCase())) return { message: 'Sex must be male or female.', fieldId: 'completeSex' };
+      if (!allowedProfileCivilStatusValues.has(String(payload.civilStatus || '').trim().toLowerCase())) return { message: 'Civil status is invalid.', fieldId: 'completeCivilStatus' };
+      if (!payload.address) return { message: 'Address is required.', fieldId: 'completeAddress' };
+      if (payload.address.length > 200) return { message: 'Address must be 200 characters or fewer.', fieldId: 'completeAddress' };
+      if (payload.address2.length > 200) return { message: 'Address 2 must be 200 characters or fewer.', fieldId: 'completeAddress2' };
+      if (payload.mobile && !isDigitsOnly(payload.mobile)) return { message: 'Mobile number can only contain numbers.', fieldId: 'completeMobile' };
+      if (payload.philhealthNumber && !isDigitsOnly(payload.philhealthNumber)) return { message: 'PhilHealth number can only contain numbers.', fieldId: 'completePhilhealth' };
+      if (payload.idNumber && !isDigitsOnly(payload.idNumber)) return { message: 'National ID number can only contain numbers.', fieldId: 'completeNationalId' };
+      if (!payload.securityQuestion) return { message: 'Security question is required.', fieldId: 'completeSecurityQuestion' };
+      if (payload.securityQuestion.length > 160) return { message: 'Security question must be 160 characters or fewer.', fieldId: 'completeSecurityQuestion' };
+      if (!payload.securityAnswer) return { message: 'Security answer is required.', fieldId: 'completeSecurityAnswer' };
+      if (payload.securityAnswer.length > 120) return { message: 'Security answer must be 120 characters or fewer.', fieldId: 'completeSecurityAnswer' };
+      return { message: '', fieldId: '' };
+    }
+
+    ['completeMobile', 'completePhilhealth', 'completeNationalId'].forEach(id => bindInputSanitizer(id, sanitizeNumericInput));
+    document.getElementById('completeDob')?.setAttribute('max', getLocalDateValue());
+
     async function loadProfileReadiness() {
       try {
         const resp = await fetch(`${API_BASE_URL}/api/profile?userId=${authUser.id}`);
@@ -1363,30 +1446,38 @@
     async function submitProfileCompletion(event) {
       event.preventDefault();
       const form = event.currentTarget;
-      if (!form.checkValidity()) {
-        form.reportValidity();
-        return;
-      }
-
       const hint = document.getElementById('profileCompletionHint');
       const payload = {
         userId: authUser.id,
         username: authUser.email.split('@')[0],
-        firstName: document.getElementById('completeFirstName').value.trim(),
-        middleName: document.getElementById('completeMiddleName').value.trim(),
-        lastName: document.getElementById('completeLastName').value.trim(),
-        mobile: document.getElementById('completeMobile').value.trim(),
+        firstName: getProfileCompletionValue('completeFirstName'),
+        middleName: getProfileCompletionValue('completeMiddleName'),
+        lastName: getProfileCompletionValue('completeLastName'),
+        mobile: getProfileCompletionValue('completeMobile'),
         dateOfBirth: document.getElementById('completeDob').value,
         sex: document.getElementById('completeSex').value,
         civilStatus: document.getElementById('completeCivilStatus').value,
-        address: document.getElementById('completeAddress').value.trim(),
-        address2: document.getElementById('completeAddress2').value.trim(),
-        philhealthNumber: document.getElementById('completePhilhealth').value.trim(),
-        idNumber: document.getElementById('completeNationalId').value.trim(),
+        address: getProfileCompletionValue('completeAddress'),
+        address2: getProfileCompletionValue('completeAddress2'),
+        philhealthNumber: getProfileCompletionValue('completePhilhealth'),
+        idNumber: getProfileCompletionValue('completeNationalId'),
         idType: 'patient',
-        securityQuestion: document.getElementById('completeSecurityQuestion').value.trim(),
-        securityAnswer: document.getElementById('completeSecurityAnswer').value.trim(),
+        securityQuestion: getProfileCompletionValue('completeSecurityQuestion'),
+        securityAnswer: getProfileCompletionValue('completeSecurityAnswer'),
       };
+
+      const validationResult = validateProfileCompletionPayload(payload);
+      if (validationResult.message) {
+        hint.textContent = validationResult.message;
+        hint.style.color = 'var(--danger)';
+        focusProfileCompletionField(validationResult.fieldId);
+        return;
+      }
+
+      if (!form.checkValidity()) {
+        form.reportValidity();
+        return;
+      }
 
       try {
         const resp = await fetch(`${API_BASE_URL}/api/patient/profile-completion`, {
