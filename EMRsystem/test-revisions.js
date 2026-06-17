@@ -253,9 +253,14 @@ test('verification helpers create usable local verification data', () => {
 
 test('registration page exposes required markers, password restrictions, optional mobile, and provider messaging', () => {
   const html = readProjectFile('register.html');
+  const vercelHtml = readRepoFile('VercelFrontend/register.html');
   assert.match(html, /required-marker/);
   assert.match(html, /Password restrictions/);
-  assert.match(html, /Google email\/social media registration/);
+  assert.match(html, /Google patient account/);
+  assertIncludes(html, 'Google uses your already verified Google email, so no separate Gmail confirmation message will be sent.', 'Railway registration copy explains Google signup does not send a separate confirmation email');
+  assertIncludes(vercelHtml, 'Google uses your already verified Google email, so no separate Gmail confirmation message will be sent.', 'Vercel registration copy explains Google signup does not send a separate confirmation email');
+  assert.doesNotMatch(html, /Google email\/social media registration is prepared[\s\S]*generated verification link/, 'Railway registration copy does not promise a generated verification link for Google signup');
+  assert.doesNotMatch(vercelHtml, /Google email\/social media registration is prepared[\s\S]*generated verification link/, 'Vercel registration copy does not promise a generated verification link for Google signup');
   assert.match(html, /Mobile Number[\s\S]*\(optional\)/);
   assert.doesNotMatch(html, /id="mobile"[^>]*required/);
   assertIncludes(html, "let activeInviteToken = inviteToken || '';", 'Registration page tracks the currently valid invite token');
