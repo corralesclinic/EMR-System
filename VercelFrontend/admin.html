@@ -6,6 +6,7 @@
   <title>Admin Dashboard | EMR Access</title>
   <link rel="stylesheet" href="styles.css" />
   <script src="api-config.js"></script>
+  <script src="modal-dialog.js"></script>
 </head>
 <body>
   <main class="container">
@@ -73,7 +74,7 @@
     }
 
     function showError(message) {
-      alert(message);
+      showAppAlert(message, { variant: 'error', title: 'Admin Error' });
     }
 
     function padTwo(value) {

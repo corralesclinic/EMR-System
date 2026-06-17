@@ -12,23 +12,23 @@ function showHint(message, isError = false) {
 
 
 
-function validateForm() {
+async function validateForm() {
   const role = roleSelect.value;
   const email = authForm.email.value.trim();
   const password = authForm.password.value;
 
   if (!role) {
-    alert('Please select a role.');
+    await showAppAlert('Please select a role.', { variant: 'warning', title: 'Missing Role' });
     return false;
   }
 
   if (!email) {
-    alert('Please enter a valid email address.');
+    await showAppAlert('Please enter a valid email address.', { variant: 'warning', title: 'Invalid Email' });
     return false;
   }
 
   if (!password || password.length < 6) {
-    alert('Password must be at least 6 characters long.');
+    await showAppAlert('Password must be at least 6 characters long.', { variant: 'warning', title: 'Invalid Password' });
     return false;
   }
 
@@ -37,12 +37,12 @@ function validateForm() {
     const confirmPassword = authForm.confirmPassword.value;
 
     if (!name) {
-      alert('Please enter your full name.');
+      await showAppAlert('Please enter your full name.', { variant: 'warning', title: 'Missing Name' });
       return false;
     }
 
     if (confirmPassword !== password) {
-      alert('Password and confirm password do not match.');
+      await showAppAlert('Password and confirm password do not match.', { variant: 'warning', title: 'Password Mismatch' });
       return false;
     }
   }
@@ -73,7 +73,7 @@ async function apiCall(path, body) {
 
 async function handleSubmit(event) {
   event.preventDefault();
-  if (!validateForm()) return;
+  if (!(await validateForm())) return;
 
   const email = authForm.email.value.trim();
   const password = authForm.password.value;
@@ -88,7 +88,10 @@ async function handleSubmit(event) {
     }
 
     const verb = 'logged in';
-    alert(`Success: You are now ${verb} as ${result.user.role} (${result.user.email}).`);
+    await showAppAlert(`Success: You are now ${verb} as ${result.user.role} (${result.user.email}).`, {
+      variant: 'success',
+      title: 'Login Successful',
+    });
     console.log('[AUTH SUCCESS]', result);
 
     // Persist simple session and redirect admin users.

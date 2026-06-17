@@ -532,6 +532,7 @@
     </div>
   </main>
 
+  <script src="modal-dialog.js"></script>
   <script>
     const API_BASE_URL = window.PROFELECT_API_BASE_URL;
     const authUser = JSON.parse(localStorage.getItem('authUser') || 'null');
@@ -752,14 +753,17 @@
 
     window.submitStaffSchedule = submitStaffSchedule;
 
-    function printPrescription(consultationId) {
+    async function printPrescription(consultationId) {
       const rows = Array.from(document.querySelectorAll('.queue-card'));
       const row = rows.find(card => card.textContent.includes(`Consultation #${consultationId}`));
       if (!row) return;
 
       const printWindow = window.open('', '_blank', 'width=800,height=900');
       if (!printWindow) {
-        alert('Please allow pop-ups to print the prescription.');
+        await showAppAlert('Please allow pop-ups to print the prescription.', {
+          variant: 'warning',
+          title: 'Pop-up Blocked',
+        });
         return;
       }
 

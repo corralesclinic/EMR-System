@@ -6,6 +6,7 @@
   <title>Patient Registration | EMR Access</title>
   <link rel="stylesheet" href="styles.css" />
   <script src="api-config.js"></script>
+  <script src="modal-dialog.js"></script>
   <script src="password-toggle.js" defer></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
@@ -285,7 +286,10 @@
         const data = await resp.json();
         if (!data.success) throw new Error(data.message || 'Google registration failed.');
         registrationSubmitted = true;
-        alert(data.message || 'Google account submitted for clinic approval.');
+        await showAppAlert(data.message || 'Google account submitted for clinic approval.', {
+          variant: 'success',
+          title: 'Registration Submitted',
+        });
         window.location.href = 'login.html';
       } catch (err) {
         setHint(`Google registration failed: ${err.message}`, true);
@@ -327,13 +331,18 @@
 
     history.replaceState({ registrationForm: true }, '', window.location.href);
     history.pushState({ registrationForm: true }, '', window.location.href);
-    window.addEventListener('popstate', () => {
+    window.addEventListener('popstate', async () => {
       if (!hasRegistrationProgress()) {
         history.back();
         return;
       }
 
-      const leave = confirm('If you go back now, the registration form will be blank when you return. Do you want to go back?');
+      const leave = await showAppConfirm('If you go back now, the registration form will be blank when you return. Do you want to go back?', {
+        variant: 'danger',
+        title: 'Leave Registration?',
+        confirmText: 'Go Back',
+        cancelText: 'Stay Here',
+      });
       if (leave) {
         registrationSubmitted = true;
         history.back();
@@ -433,7 +442,10 @@
               const message = /wrong type|does not appear|national id|philippine identification/i.test(rawMessage)
                 ? 'Invalid ID. Please upload a Philippine National ID.'
                 : rawMessage;
-              alert(message);
+              await showAppAlert(message, {
+                variant: 'error',
+                title: 'ID Scan Failed',
+              });
               throw new Error(message);
             }
 
@@ -646,8 +658,14 @@
 
     checkInvite();
 
-    document.getElementById('cancelButton').addEventListener('click', () => {
-      if (confirm('Cancel registration and return to login?')) {
+    document.getElementById('cancelButton').addEventListener('click', async () => {
+      const confirmed = await showAppConfirm('Cancel registration and return to login?', {
+        variant: 'danger',
+        title: 'Cancel Registration?',
+        confirmText: 'Cancel Registration',
+        cancelText: 'Continue Editing',
+      });
+      if (confirmed) {
         window.location.href = 'index.html';
       }
     });
@@ -814,7 +832,10 @@
         const verificationMessage = data.verificationUrl
           ? `\n\nVerification link for local testing:\n${data.verificationUrl}`
           : '';
-        alert(`${data.message || 'Registration submitted.'}${verificationMessage}`);
+        await showAppAlert(`${data.message || 'Registration submitted.'}${verificationMessage}`, {
+          variant: 'success',
+          title: 'Registration Submitted',
+        });
         window.location.href = 'login.html';
       } catch (err) {
         console.error('[REGISTER ERROR]', err);

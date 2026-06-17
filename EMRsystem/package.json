@@ -7,7 +7,7 @@
     "build": "node scripts/build-static.js",
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node --test test-revisions.js",
+    "test": "node --test test-revisions.js test-modal-dialog.js",
     "check:syntax": "node --check server.js && node --check db.js && node --check test-revisions.js"
   },
   "dependencies": {

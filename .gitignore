@@ -26,6 +26,9 @@ Thumbs.db
 *.swp
 *.swo
 
+# Superpowers local brainstorming artifacts
+.superpowers/
+
 # Database files
 *.db
 *.sqlite

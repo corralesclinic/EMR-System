@@ -17,6 +17,7 @@ const staticFiles = [
   'doctor-register.html',
   'index.html',
   'login.html',
+  'modal-dialog.js',
   'password-toggle.js',
   'qrcode.min.js',
   'register.html',

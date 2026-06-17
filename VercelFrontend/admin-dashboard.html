@@ -2264,13 +2264,19 @@
     </footer>
   </main>
 
+  <script src="modal-dialog.js"></script>
   <script>
     const API_BASE_URL = window.PROFELECT_API_BASE_URL;
     const authUser = JSON.parse(localStorage.getItem('authUser') || 'null');
 
     if (!authUser || !authUser.id || authUser.role !== 'admin') {
-      alert('Access denied. Please log in as an admin.');
-      window.location.href = 'login.html';
+      showAppAlert('Access denied. Please log in as an admin.', {
+        variant: 'error',
+        title: 'Access Denied',
+      }).then(() => {
+        window.location.href = 'login.html';
+      });
+      throw new Error('Access denied.');
     }
 
     const navBtns = document.querySelectorAll('.admin-nav-btn');
@@ -2670,7 +2676,12 @@
       if (dob > today) {
         dobInput.value = '';
         ageInput.value = '';
-        if (showMessage) alert('Date of birth cannot be in the future.');
+        if (showMessage) {
+          showAppAlert('Date of birth cannot be in the future.', {
+            variant: 'warning',
+            title: 'Invalid Date of Birth',
+          });
+        }
         return false;
       }
 
@@ -2701,7 +2712,10 @@
 
       const passwordMessage = getPasswordValidationMessage(payload.password);
       if (passwordMessage) {
-        alert(passwordMessage);
+        await showAppAlert(passwordMessage, {
+          variant: 'warning',
+          title: 'Invalid Password',
+        });
         return;
       }
 
@@ -2752,10 +2766,16 @@
         updateAddUserRoleFields();
         await loadUsers();
         await loadAdminStats();
-        alert(`${role.charAt(0).toUpperCase() + role.slice(1)} account created successfully.`);
+        await showAppAlert(`${role.charAt(0).toUpperCase() + role.slice(1)} account created successfully.`, {
+          variant: 'success',
+          title: 'Account Created',
+        });
       } catch (err) {
         console.error('Create user error', err);
-        alert('Failed to add user: ' + err.message);
+        await showAppAlert('Failed to add user: ' + err.message, {
+          variant: 'error',
+          title: 'Add User Failed',
+        });
       } finally {
         submitBtn.disabled = false;
         submitBtn.textContent = 'Add User';
@@ -2906,7 +2926,7 @@
       }
     }
 
-    function viewEMRRecord(record) {
+    async function viewEMRRecord(record) {
       const patientName = `${record.first_name} ${record.last_name}`;
       const recordDate = new Date(record.created_at).toLocaleString();
       const assessmentDetails = record.assessment_data ? JSON.parse(record.assessment_data) : {};
@@ -2930,7 +2950,10 @@
         detailsText += 'patient privacy and enforce fine-grained access control.';
       }
       
-      alert(detailsText);
+      await showAppAlert(detailsText, {
+        variant: 'info',
+        title: 'EMR Record Details',
+      });
     }
 
     async function loadConsultations() {
@@ -3069,25 +3092,27 @@
       document.getElementById('qrGenerateModal').classList.remove('active');
     }
 
-    function copyQRLink() {
+    async function copyQRLink() {
       if (window.currentQRLink) {
-        navigator.clipboard.writeText(window.currentQRLink).then(() => {
-          alert('✅ Link copied to clipboard!');
-        }).catch(err => {
+        try {
+          await navigator.clipboard.writeText(window.currentQRLink);
+          await showAppAlert('Link copied to clipboard!', { variant: 'success', title: 'Copied' });
+        } catch (err) {
           console.error('Failed to copy', err);
-          alert('Failed to copy link');
-        });
+          await showAppAlert('Failed to copy link', { variant: 'error', title: 'Copy Failed' });
+        }
       }
     }
 
-    function copyGeneratedQRLink() {
+    async function copyGeneratedQRLink() {
       if (window.currentGeneratedQRLink) {
-        navigator.clipboard.writeText(window.currentGeneratedQRLink).then(() => {
-          alert('✅ Link copied to clipboard!');
-        }).catch(err => {
+        try {
+          await navigator.clipboard.writeText(window.currentGeneratedQRLink);
+          await showAppAlert('Link copied to clipboard!', { variant: 'success', title: 'Copied' });
+        } catch (err) {
           console.error('Failed to copy', err);
-          alert('Failed to copy link');
-        });
+          await showAppAlert('Failed to copy link', { variant: 'error', title: 'Copy Failed' });
+        }
       }
     }
 
@@ -3100,19 +3125,25 @@
       document.body.removeChild(link);
     }
 
-    function downloadQRCode() {
+    async function downloadQRCode() {
       if (window.currentQRDataUrl) {
         downloadImage(window.currentQRDataUrl, 'qr-code-registration.png');
       } else {
-        alert('No QR code image available for download.');
+        await showAppAlert('No QR code image available for download.', {
+          variant: 'warning',
+          title: 'QR Download Unavailable',
+        });
       }
     }
 
-    function downloadGeneratedQRCode() {
+    async function downloadGeneratedQRCode() {
       if (window.currentGeneratedQRDataUrl) {
         downloadImage(window.currentGeneratedQRDataUrl, 'qr-code-registration.png');
       } else {
-        alert('No QR code image available for download.');
+        await showAppAlert('No QR code image available for download.', {
+          variant: 'warning',
+          title: 'QR Download Unavailable',
+        });
       }
     }
 
@@ -3958,7 +3989,10 @@
 
       const printWindow = window.open('', '_blank', 'width=1100,height=800');
       if (!printWindow) {
-        alert('Please allow pop-ups to download the report as PDF.');
+        showAppAlert('Please allow pop-ups to download the report as PDF.', {
+          variant: 'warning',
+          title: 'Pop-up Blocked',
+        });
         return;
       }
 
@@ -3982,10 +4016,16 @@
         if (!data.success) throw new Error(data.message || 'Failed to load user.');
 
         const user = data.user;
-        alert(`User Details:\n\nID: ${user.id}\nName: ${user.display_name || '—'}\nEmail: ${user.email}\nRole: ${user.role}\nStatus: ${user.status}\nCreated: ${new Date(user.created_at).toLocaleString()}`);
+        await showAppAlert(`User Details:\n\nID: ${user.id}\nName: ${user.display_name || '-'}\nEmail: ${user.email}\nRole: ${user.role}\nStatus: ${user.status}\nCreated: ${new Date(user.created_at).toLocaleString()}`, {
+          variant: 'info',
+          title: 'User Details',
+        });
       } catch (err) {
         console.error('View user error', err);
-        alert('Failed to load user details: ' + err.message);
+        await showAppAlert('Failed to load user details: ' + err.message, {
+          variant: 'error',
+          title: 'User Details Failed',
+        });
       }
     }
 
@@ -3996,10 +4036,17 @@
         if (!data.success) throw new Error(data.message || 'Failed to load user.');
 
         const user = data.user;
-        const newName = prompt('Update display name:', user.display_name || '');
+        const newName = await showAppPrompt('Update display name:', user.display_name || '', {
+          title: 'Edit Display Name',
+          confirmText: 'Next',
+        });
         if (newName === null) return; // cancelled
 
-        const newEmail = prompt('Update email:', user.email);
+        const newEmail = await showAppPrompt('Update email:', user.email, {
+          title: 'Edit Email',
+          inputType: 'email',
+          confirmText: 'Save',
+        });
         if (newEmail === null) return; // cancelled
 
         const updateResp = await fetch(`${API_BASE_URL}/api/admin/users/${userId}?userId=${authUser.id}`, {
@@ -4011,10 +4058,16 @@
         if (!updateResp.ok || !updateData.success) throw new Error(updateData.message || 'Failed to update user.');
 
         await loadUsers();
-        alert('User updated successfully.');
+        await showAppAlert('User updated successfully.', {
+          variant: 'success',
+          title: 'User Updated',
+        });
       } catch (err) {
         console.error('Edit user error', err);
-        alert('Failed to update user: ' + err.message);
+        await showAppAlert('Failed to update user: ' + err.message, {
+          variant: 'error',
+          title: 'Update Failed',
+        });
       }
     }
 
@@ -4024,8 +4077,14 @@
         const currentStatus = row?.dataset.userStatus || 'active';
         const targetStatus = currentStatus === 'inactive' ? 'active' : 'inactive';
 
-        const confirmed = confirm(
-          `Are you sure you want to ${targetStatus === 'inactive' ? 'deactivate' : 'reactivate'} this account?`
+        const confirmed = await showAppConfirm(
+          `Are you sure you want to ${targetStatus === 'inactive' ? 'deactivate' : 'reactivate'} this account?`,
+          {
+            variant: targetStatus === 'inactive' ? 'danger' : 'warning',
+            title: targetStatus === 'inactive' ? 'Deactivate Account?' : 'Reactivate Account?',
+            confirmText: targetStatus === 'inactive' ? 'Deactivate' : 'Reactivate',
+            cancelText: 'Cancel',
+          }
         );
         if (!confirmed) return;
 
@@ -4038,10 +4097,10 @@
         if (!updateResp.ok || !updateData.success) throw new Error(updateData.message || 'Failed to update user status.');
 
         await loadUsers();
-        alert('User status updated.');
+        await showAppAlert('User status updated.', { variant: 'success', title: 'Status Updated' });
       } catch (err) {
         console.error('Toggle status error', err);
-        alert('Failed to update status: ' + err.message);
+        await showAppAlert('Failed to update status: ' + err.message, { variant: 'error', title: 'Status Update Failed' });
       }
     }
 
@@ -4050,7 +4109,12 @@
         const actionText = targetStatus === 'active'
           ? 'approve this registration'
           : 'reject and delete this registration';
-        const confirmed = confirm(`Are you sure you want to ${actionText}?`);
+        const confirmed = await showAppConfirm(`Are you sure you want to ${actionText}?`, {
+          variant: targetStatus === 'active' ? 'warning' : 'danger',
+          title: targetStatus === 'active' ? 'Approve Registration?' : 'Reject Registration?',
+          confirmText: targetStatus === 'active' ? 'Approve' : 'Reject',
+          cancelText: 'Cancel',
+        });
         if (!confirmed) return;
 
         const updateResp = await fetch(`${API_BASE_URL}/api/admin/users/${userId}/status?userId=${authUser.id}`, {
@@ -4063,23 +4127,37 @@
 
         await loadUsers();
         await loadAdminNotifications();
-        alert(targetStatus === 'active'
+        await showAppAlert(targetStatus === 'active'
           ? 'Registration approved. The patient can now log in.'
-          : 'Registration rejected and deleted.');
+          : 'Registration rejected and deleted.', {
+          variant: targetStatus === 'active' ? 'success' : 'danger',
+          title: targetStatus === 'active' ? 'Registration Approved' : 'Registration Rejected',
+        });
       } catch (err) {
         console.error('Pending user status error', err);
-        alert('Failed to update registration: ' + err.message);
+        await showAppAlert('Failed to update registration: ' + err.message, {
+          variant: 'error',
+          title: 'Registration Update Failed',
+        });
       }
     }
 
     async function deleteUser(userId) {
       try {
         if (String(userId) === String(authUser.id)) {
-          alert('You cannot delete your own admin account while you are logged in.');
+          await showAppAlert('You cannot delete your own admin account while you are logged in.', {
+            variant: 'warning',
+            title: 'Action Not Allowed',
+          });
           return;
         }
 
-        const confirmed = confirm('Permanently delete this user and all related records? This cannot be undone.');
+        const confirmed = await showAppConfirm('Permanently delete this user and all related records? This cannot be undone.', {
+          variant: 'danger',
+          title: 'Delete User Permanently?',
+          confirmText: 'Delete User',
+          cancelText: 'Cancel',
+        });
         if (!confirmed) return;
 
         const resp = await fetch(`${API_BASE_URL}/api/admin/users/${userId}?userId=${authUser.id}`, {
@@ -4090,10 +4168,10 @@
 
         await loadUsers();
         await loadAdminStats();
-        alert('User deleted successfully.');
+        await showAppAlert('User deleted successfully.', { variant: 'success', title: 'User Deleted' });
       } catch (err) {
         console.error('Delete user error', err);
-        alert('Failed to delete user: ' + err.message);
+        await showAppAlert('Failed to delete user: ' + err.message, { variant: 'error', title: 'Delete Failed' });
       }
     }
 
@@ -4141,10 +4219,17 @@
     }
 
     async function resetUserPassword(requestId, email) {
-      const newPassword = prompt(`Enter a temporary password for ${email}:`);
+      const newPassword = await showAppPrompt(`Enter a temporary password for ${email}:`, '', {
+        title: 'Set Temporary Password',
+        inputType: 'password',
+        confirmText: 'Reset Password',
+      });
       if (newPassword === null) return;
       if (newPassword.trim().length < 6) {
-        alert('Temporary password must be at least 6 characters.');
+        await showAppAlert('Temporary password must be at least 6 characters.', {
+          variant: 'warning',
+          title: 'Invalid Temporary Password',
+        });
         return;
       }
 
@@ -4160,10 +4245,16 @@
         await loadPasswordResetRequests();
         await refreshPasswordResetBadge();
         await loadAdminNotifications();
-        alert(`Password reset successfully. Give this temporary password to the user:\n\n${newPassword.trim()}`);
+        await showAppAlert(`Password reset successfully. Give this temporary password to the user:\n\n${newPassword.trim()}`, {
+          variant: 'success',
+          title: 'Password Reset',
+        });
       } catch (err) {
         console.error('Reset password error', err);
-        alert('Failed to reset password: ' + err.message);
+        await showAppAlert('Failed to reset password: ' + err.message, {
+          variant: 'error',
+          title: 'Password Reset Failed',
+        });
       }
     }
 
@@ -4227,7 +4318,10 @@
         await loadQRCodes();
       } catch (err) {
         console.error('Generate QR error', err);
-        alert('Failed to generate QR code: ' + err.message);
+        await showAppAlert('Failed to generate QR code: ' + err.message, {
+          variant: 'error',
+          title: 'QR Generation Failed',
+        });
       }
     }
 
