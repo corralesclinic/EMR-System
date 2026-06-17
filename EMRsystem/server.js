@@ -1602,6 +1602,10 @@ app.post('/api/auth/google', async (req, res) => {
     }
 
     if (!user) {
+      if (req.body.mode === 'login') {
+        return res.status(404).json({ success: false, message: 'No approved account is linked to this Google account. Please register with Google first.' });
+      }
+
       if (req.body.privacyConsent !== true) {
         return res.status(400).json({ success: false, message: 'Data privacy consent is required.' });
       }

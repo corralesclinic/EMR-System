@@ -250,7 +250,7 @@
         const resp = await fetch('/api/auth/google', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ credential: response.credential }),
+          body: JSON.stringify({ credential: response.credential, mode: 'login' }),
         });
         const data = await resp.json();
         if (!data.success || data.requiresApproval) {

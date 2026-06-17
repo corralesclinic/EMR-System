@@ -247,7 +247,8 @@ test('Google token verifier maps invalid credentials to an auth error', () => {
 test('verification helpers create usable local verification data', () => {
   const token = server.createEmailVerificationToken();
   assert.match(token, /^[a-f0-9]{48}$/);
-  assert.equal(server.getVerificationUrl({ protocol: 'http', get: () => 'localhost:3000', ip: '127.0.0.1' }, token), `http://localhost:3000/api/verify-email?token=${token}`);
+  const expectedPublicUrl = (process.env.API_PUBLIC_URL || 'http://localhost:3000').replace(/\/$/, '');
+  assert.equal(server.getVerificationUrl({ protocol: 'http', get: () => 'localhost:3000', ip: '127.0.0.1' }, token), `${expectedPublicUrl}/api/verify-email?token=${token}`);
 });
 
 test('registration page exposes required markers, password restrictions, optional mobile, and provider messaging', () => {
@@ -308,12 +309,15 @@ test('public registration shows the exact unmet password restriction on submit',
 test('frontend exposes Google Identity Services sign-in when configured', () => {
   const loginHtml = readProjectFile('login.html');
   const registerHtml = readProjectFile('register.html');
+  const googleLoginHandler = extractFunctionBlock(loginHtml, 'handleGoogleCredential');
   const googleRegistrationHandler = extractFunctionBlock(registerHtml, 'handleGoogleRegistration');
 
   assertIncludes(loginHtml, 'https://accounts.google.com/gsi/client', 'Login page loads Google Identity Services script');
   assertIncludes(loginHtml, 'id="googleSignInPanel"', 'Login page has Google sign-in panel');
   assertIncludes(loginHtml, 'initializeGoogleSignIn', 'Login page initializes Google sign-in');
   assertIncludes(loginHtml, "fetch('/api/auth/google'", 'Login page posts Google credential to API');
+  assertIncludes(googleLoginHandler, "mode: 'login'", 'Google login identifies itself as a login-only attempt');
+  assert.doesNotMatch(googleLoginHandler, /privacyConsent/, 'Google login does not create pending accounts or send privacy consent');
   assertIncludes(registerHtml, 'id="googleRegistrationPanel"', 'Registration page has Google registration panel');
   assertIncludes(registerHtml, 'window.PROFELECT_GOOGLE_CLIENT_ID', 'Registration page checks Google client config');
   assertIncludes(registerHtml, "fetch('/api/auth/google'", 'Registration page posts Google credential to API');
@@ -377,6 +381,8 @@ test('server implements Google Identity Services auth safely', () => {
   assertIncludes(googleRoute, "typeof req.body.credential !== 'string'", 'Google auth rejects non-string credentials before verification');
   assertIncludes(googleRoute, 'db.getUserByGoogleSub', 'Google auth first checks linked Google subject');
   assertIncludes(googleRoute, 'db.getUserByEmail', 'Google auth can link existing clinic-created account by email');
+  assertIncludes(googleRoute, "req.body.mode === 'login'", 'Google auth distinguishes login-only requests from registration requests');
+  assertIncludes(googleRoute, 'No approved account is linked to this Google account. Please register with Google first.', 'Unknown Google login shows a registration-specific message');
   assertIncludes(googleRoute, "role: 'patient'", 'New Google users are patients only');
   assertIncludes(googleRoute, 'req.body.privacyConsent !== true', 'New Google patient accounts require explicit privacy consent');
   assertIncludes(googleRoute, 'Data privacy consent is required.', 'Google auth rejects new patient creation without privacy consent');
