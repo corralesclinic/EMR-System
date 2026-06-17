@@ -134,6 +134,34 @@ function isDigitsOnly(value, { required = true } = {}) {
   return /^\d+$/.test(text);
 }
 
+function trimText(value) {
+  return String(value || '').trim();
+}
+
+function normalizePatientRegistrationAddress(input = {}) {
+  const addressHouseStreet = trimText(input.addressHouseStreet || input.address_house_street);
+  const addressBarangay = trimText(input.addressBarangay || input.address_barangay);
+  const addressCityMunicipality = trimText(input.addressCityMunicipality || input.address_city_municipality);
+  const addressProvince = trimText(input.addressProvince || input.address_province);
+  const addressZipCode = trimText(input.addressZipCode || input.address_zip_code);
+  const provinceLine = [addressProvince, addressZipCode].filter(Boolean).join(' ');
+  const address = [
+    addressHouseStreet,
+    addressBarangay,
+    addressCityMunicipality,
+    provinceLine,
+  ].filter(Boolean).join(', ');
+
+  return {
+    addressHouseStreet,
+    addressBarangay,
+    addressCityMunicipality,
+    addressProvince,
+    addressZipCode,
+    address,
+  };
+}
+
 function isValidEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim());
 }
@@ -148,7 +176,7 @@ function toPublicUser(user) {
 }
 
 function getPatientInputValidationMessage(input) {
-  const { firstName, middleName, lastName, mobile, dateOfBirth, sex, civilStatus, address, address2, philhealthNumber, nationalIdNumber, securityQuestion, securityAnswer } = input;
+  const { firstName, middleName, lastName, mobile, dateOfBirth, sex, civilStatus, address, address2, addressHouseStreet, addressBarangay, addressCityMunicipality, addressProvince, addressZipCode, philhealthNumber, nationalIdNumber, securityQuestion, securityAnswer, requireSeparatedAddress = false } = input;
   if (!isValidPersonName(firstName)) return 'First name can only contain letters.';
   if (!isValidPersonName(middleName, { required: false })) return 'Middle name can only contain letters.';
   if (!isValidPersonName(lastName)) return 'Last name can only contain letters.';
@@ -159,8 +187,21 @@ function getPatientInputValidationMessage(input) {
   if (isFutureDateString(normalizedDate)) return 'Date of birth cannot be in the future.';
   if (!allowedSexValues.has(String(sex || '').trim().toLowerCase())) return 'Sex must be male or female.';
   if (!allowedCivilStatusValues.has(String(civilStatus || '').trim().toLowerCase())) return 'Civil status is invalid.';
+  if (requireSeparatedAddress) {
+    if (!trimText(addressHouseStreet)) return 'House/Street is required.';
+    if (!trimText(addressBarangay)) return 'Barangay is required.';
+    if (!trimText(addressCityMunicipality)) return 'City/Municipality is required.';
+    if (!trimText(addressProvince)) return 'Province is required.';
+    if (trimText(addressZipCode) && !isDigitsOnly(addressZipCode, { required: false })) return 'ZIP Code can only contain numbers.';
+    if (trimText(addressHouseStreet).length > 200) return 'House/Street must be 200 characters or fewer.';
+    if (trimText(addressBarangay).length > 120) return 'Barangay must be 120 characters or fewer.';
+    if (trimText(addressCityMunicipality).length > 120) return 'City/Municipality must be 120 characters or fewer.';
+    if (trimText(addressProvince).length > 120) return 'Province must be 120 characters or fewer.';
+    if (trimText(addressZipCode).length > 10) return 'ZIP Code must be 10 characters or fewer.';
+  }
   if (!String(address || '').trim()) return 'Address is required.';
-  if (String(address || '').trim().length > 200) return 'Address must be 200 characters or fewer.';
+  if (requireSeparatedAddress && String(address || '').trim().length > 300) return 'Address must be 300 characters or fewer.';
+  if (!requireSeparatedAddress && String(address || '').trim().length > 200) return 'Address must be 200 characters or fewer.';
   if (String(address2 || '').trim().length > 200) return 'Address 2 must be 200 characters or fewer.';
   if (!isDigitsOnly(mobile, { required: false })) return 'Mobile number can only contain numbers.';
   if (!isDigitsOnly(philhealthNumber, { required: false })) return 'PhilHealth number can only contain numbers.';
@@ -581,9 +622,27 @@ app.post('/api/register', async (req, res) => {
       password,
       displayName,
       inviteToken,
+      firstName,
+      middleName,
+      lastName,
+      suffix,
+      mobile,
+      dateOfBirth,
+      sex,
+      civilStatus,
+      addressHouseStreet,
+      addressBarangay,
+      addressCityMunicipality,
+      addressProvince,
+      addressZipCode,
+      philhealthNumber,
+      idNumber,
+      securityQuestion,
+      securityAnswer,
     } = req.body;
+    const normalizedEmail = String(email || '').trim().toLowerCase();
 
-    if (!role || !email || !password) {
+    if (!role || !normalizedEmail || !password) {
       return res.status(400).json({ success: false, message: 'role, email, and password are required.' });
     }
 
@@ -591,7 +650,7 @@ app.post('/api/register', async (req, res) => {
       return res.status(403).json({ success: false, message: 'Only patient self-registration is available publicly.' });
     }
 
-    if (!isValidEmail(email)) {
+    if (!isValidEmail(normalizedEmail)) {
       return res.status(400).json({ success: false, message: 'Please enter a valid email address.' });
     }
 
@@ -600,7 +659,7 @@ app.post('/api/register', async (req, res) => {
       return res.status(400).json({ success: false, message: passwordMessage });
     }
 
-    const existing = await db.getUserByEmail(email);
+    const existing = await db.getUserByEmail(normalizedEmail);
     if (existing) {
       return res.status(409).json({ success: false, message: 'Email already registered.' });
     }
@@ -618,6 +677,49 @@ app.post('/api/register', async (req, res) => {
           return res.status(400).json({ success: false, message: 'Invitation token is invalid or has expired.' });
         }
       }
+
+      const addressFields = normalizePatientRegistrationAddress(req.body);
+      const missingPatientFields = [];
+      if (!firstName) missingPatientFields.push('firstName');
+      if (!lastName) missingPatientFields.push('lastName');
+      if (!dateOfBirth) missingPatientFields.push('dateOfBirth');
+      if (!sex) missingPatientFields.push('sex');
+      if (!civilStatus) missingPatientFields.push('civilStatus');
+      if (!addressFields.addressHouseStreet) missingPatientFields.push('addressHouseStreet');
+      if (!addressFields.addressBarangay) missingPatientFields.push('addressBarangay');
+      if (!addressFields.addressCityMunicipality) missingPatientFields.push('addressCityMunicipality');
+      if (!addressFields.addressProvince) missingPatientFields.push('addressProvince');
+      if (!securityQuestion) missingPatientFields.push('securityQuestion');
+      if (!securityAnswer) missingPatientFields.push('securityAnswer');
+      if (missingPatientFields.length) {
+        return res.status(400).json({ success: false, message: `Missing required patient profile fields: ${missingPatientFields.join(', ')}` });
+      }
+
+      const validationMessage = getPatientInputValidationMessage({
+        firstName,
+        middleName,
+        lastName,
+        mobile,
+        dateOfBirth,
+        sex,
+        civilStatus,
+        address: addressFields.address,
+        addressHouseStreet: addressFields.addressHouseStreet,
+        addressBarangay: addressFields.addressBarangay,
+        addressCityMunicipality: addressFields.addressCityMunicipality,
+        addressProvince: addressFields.addressProvince,
+        addressZipCode: addressFields.addressZipCode,
+        philhealthNumber,
+        nationalIdNumber: idNumber,
+        securityQuestion,
+        securityAnswer,
+        requireSeparatedAddress: true,
+      });
+      if (validationMessage) {
+        return res.status(400).json({ success: false, message: validationMessage });
+      }
+
+      req.normalizedPatientRegistrationAddress = addressFields;
     }
 
     const verificationToken = role === 'patient' ? createEmailVerificationToken() : null;
@@ -626,7 +728,7 @@ app.post('/api/register', async (req, res) => {
 
     const user = await db.createUser({
       role: 'patient',
-      email,
+      email: normalizedEmail,
       password,
       displayName,
       emailVerified: false,
@@ -635,48 +737,127 @@ app.post('/api/register', async (req, res) => {
       emailVerificationExpiresAt: verificationExpiresAt,
     });
 
-    if (role === 'patient') {
-      await sendAccountEmail({
-        to: email,
-        subject: 'Verify your EMR registration',
-        text: `Verify your email within 24 hours: ${verificationUrl}`,
-        type: 'email_verification',
-        userId: user.id,
-      });
-      await db.createNotification({
-        userId: user.id,
-        type: 'registration_confirmation_deadline',
-        message: `Please confirm your registration by ${formatDisplayDateTime(verificationExpiresAt)}. Unconfirmed registration may be forfeited after 24 hours.`,
-      });
-
-      const admins = await db.getAllUsers({ role: 'admin', status: 'active' });
-      await Promise.all(
-        admins.map((adminUser) =>
-          db.createNotification({
-            userId: adminUser.id,
-            targetUserId: user.id,
-            type: 'patient_registration_pending',
-            message: `${displayName || email} submitted a new patient account for verification and approval.`,
-          })
-        )
-      );
-
-      if (invite) {
-        await db.markInviteUsed(invite.token);
+    let patientProfile = null;
+    const registrationSideEffects = [];
+    async function runRegistrationSideEffect(label, action) {
+      try {
+        await action();
+      } catch (sideEffectErr) {
+        registrationSideEffects.push(label);
+        const sideEffectMessage = sideEffectErr && sideEffectErr.message ? sideEffectErr.message : String(sideEffectErr);
+        console.warn(`[REGISTER SIDE EFFECT] ${label} failed for ${normalizedEmail}: ${sideEffectMessage}`);
       }
     }
 
-    await writeAuditLog({
-      userId: user.id,
-      userRole: user.role,
-      action: 'create',
-      resource: 'User Management',
-      details: `Created ${role} account ${email}.`,
+    if (role === 'patient') {
+      const addressFields = req.normalizedPatientRegistrationAddress;
+      try {
+        patientProfile = await db.createPatientProfile({
+          userId: user.id,
+          username: `patient-${user.id}`,
+          firstName: String(firstName).trim(),
+          middleName: trimText(middleName),
+          lastName: String(lastName).trim(),
+          suffix: trimText(suffix),
+          email: normalizedEmail,
+          mobile: trimText(mobile),
+          dateOfBirth: trimText(dateOfBirth),
+          age: calculateAge(dateOfBirth),
+          sex: trimText(sex).toLowerCase(),
+          civilStatus: trimText(civilStatus).toLowerCase(),
+          address: addressFields.address,
+          address2: '',
+          addressHouseStreet: addressFields.addressHouseStreet,
+          addressBarangay: addressFields.addressBarangay,
+          addressCityMunicipality: addressFields.addressCityMunicipality,
+          addressProvince: addressFields.addressProvince,
+          addressZipCode: addressFields.addressZipCode,
+          philhealthNumber: trimText(philhealthNumber),
+          idType: 'patient',
+          nationalIdNumber: trimText(idNumber),
+          securityQuestion: trimText(securityQuestion),
+          securityAnswer: trimText(securityAnswer),
+        });
+      } catch (profileErr) {
+        try {
+          await db.deleteUserCascade(user.id);
+        } catch (cleanupErr) {
+          console.error('registration cleanup error', cleanupErr);
+        }
+        if (profileErr.code === '23505') {
+          return res.status(409).json({ success: false, message: 'Patient username or profile identifier is already in use.' });
+        }
+        throw profileErr;
+      }
+
+      if (invite) {
+        try {
+          const inviteUseResult = await db.markInviteUsed(invite.token);
+          if (!inviteUseResult || inviteUseResult.changes !== 1) {
+            await db.deleteUserCascade(user.id);
+            return res.status(400).json({ success: false, message: 'Invitation token is invalid or has already been used.' });
+          }
+        } catch (inviteErr) {
+          try {
+            await db.deleteUserCascade(user.id);
+          } catch (cleanupErr) {
+            console.error('registration cleanup error', cleanupErr);
+          }
+          throw inviteErr;
+        }
+      }
+
+      await runRegistrationSideEffect('send verification email', async () => {
+        await sendAccountEmail({
+          to: normalizedEmail,
+          subject: 'Verify your EMR registration',
+          text: `Verify your email within 24 hours: ${verificationUrl}`,
+          type: 'email_verification',
+          userId: user.id,
+        });
+      });
+      await runRegistrationSideEffect('create registration deadline notification', async () => {
+        await db.createNotification({
+          userId: user.id,
+          type: 'registration_confirmation_deadline',
+          message: `Please confirm your registration by ${formatDisplayDateTime(verificationExpiresAt)}. Unconfirmed registration may be forfeited after 24 hours.`,
+        });
+      });
+
+      await runRegistrationSideEffect('notify admins', async () => {
+        const admins = await db.getAllUsers({ role: 'admin', status: 'active' });
+        await Promise.all(
+          admins.map((adminUser) =>
+            db.createNotification({
+              userId: adminUser.id,
+              targetUserId: user.id,
+              type: 'patient_registration_pending',
+              message: `${displayName || normalizedEmail} submitted a new patient account for verification and approval.`,
+            })
+          )
+        );
+      });
+    }
+
+    await runRegistrationSideEffect('write audit log', async () => {
+      await writeAuditLog({
+        userId: user.id,
+        userRole: user.role,
+        action: 'create',
+        resource: 'User Management',
+        details: `Created ${role} account ${normalizedEmail}.`,
+      });
     });
+
+    const publicPatientProfile = patientProfile ? {
+      patientId: patientProfile.patientId,
+      username: patientProfile.username,
+    } : null;
     const localVerificationUrl = role === 'patient' ? (shouldExposeLocalVerificationLink(req) ? verificationUrl : undefined) : undefined;
     return res.status(201).json({
       success: true,
       user: toPublicUser(user),
+      patientProfile: publicPatientProfile,
       verificationUrl: localVerificationUrl,
       verificationExpiresAt,
       message: role === 'patient'
@@ -5064,6 +5245,7 @@ module.exports = {
   parsePhilippineIdOcr,
   toPublicUser,
   getPasswordValidationMessage,
+  normalizePatientRegistrationAddress,
   createEmailVerificationToken,
   verifyGoogleIdToken,
   getVerificationUrl,

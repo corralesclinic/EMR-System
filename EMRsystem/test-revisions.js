@@ -46,6 +46,23 @@ function extractBetween(source, startText, endText, message) {
   return source.slice(start, end === -1 ? undefined : end);
 }
 
+function extractBraceBlock(source, startText, message) {
+  const start = source.indexOf(startText);
+  assert.ok(start !== -1, message || `${startText} block is present`);
+
+  const openBrace = source.indexOf('{', start);
+  assert.ok(openBrace !== -1, `${startText} block body is present`);
+
+  let depth = 0;
+  for (let index = openBrace; index < source.length; index += 1) {
+    if (source[index] === '{') depth += 1;
+    if (source[index] === '}') depth -= 1;
+    if (depth === 0) return source.slice(start, index + 1);
+  }
+
+  assert.fail(`${startText} block body is closed`);
+}
+
 function extractTaggedBlockById(source, tagName, id) {
   const pattern = new RegExp(`<${tagName}\\b(?=[^>]*\\bid=["']${escapeRegExp(id)}["'])[^>]*>[\\s\\S]*?<\\/${tagName}>`, 'i');
   const match = source.match(pattern);
@@ -108,6 +125,76 @@ test('public user response omits internal account fields', () => {
   });
 });
 
+test('patient registration address helpers compose separated Philippine address fields', () => {
+  const fields = server.normalizePatientRegistrationAddress({
+    addressHouseStreet: '123 Mabini St.',
+    addressBarangay: 'Barangay 371',
+    addressCityMunicipality: 'City of Manila',
+    addressProvince: 'Metro Manila',
+    addressZipCode: '1003',
+  });
+
+  assert.deepEqual(fields, {
+    addressHouseStreet: '123 Mabini St.',
+    addressBarangay: 'Barangay 371',
+    addressCityMunicipality: 'City of Manila',
+    addressProvince: 'Metro Manila',
+    addressZipCode: '1003',
+    address: '123 Mabini St., Barangay 371, City of Manila, Metro Manila 1003',
+  });
+
+  assert.equal(server.getPatientInputValidationMessage({
+    firstName: 'Juan',
+    lastName: 'Dela Cruz',
+    dateOfBirth: '1990-01-01',
+    sex: 'male',
+    civilStatus: 'single',
+    address: fields.address,
+    addressHouseStreet: fields.addressHouseStreet,
+    addressBarangay: fields.addressBarangay,
+    addressCityMunicipality: fields.addressCityMunicipality,
+    addressProvince: fields.addressProvince,
+    addressZipCode: fields.addressZipCode,
+    securityQuestion: 'Question',
+    securityAnswer: 'Answer',
+    requireSeparatedAddress: true,
+  }), '');
+
+  assert.equal(server.getPatientInputValidationMessage({
+    firstName: 'Juan',
+    lastName: 'Dela Cruz',
+    dateOfBirth: '1990-01-01',
+    sex: 'male',
+    civilStatus: 'single',
+    address: fields.address,
+    addressHouseStreet: fields.addressHouseStreet,
+    addressBarangay: '',
+    addressCityMunicipality: fields.addressCityMunicipality,
+    addressProvince: fields.addressProvince,
+    addressZipCode: fields.addressZipCode,
+    securityQuestion: 'Question',
+    securityAnswer: 'Answer',
+    requireSeparatedAddress: true,
+  }), 'Barangay is required.');
+
+  assert.equal(server.getPatientInputValidationMessage({
+    firstName: 'Juan',
+    lastName: 'Dela Cruz',
+    dateOfBirth: '1990-01-01',
+    sex: 'male',
+    civilStatus: 'single',
+    address: fields.address,
+    addressHouseStreet: fields.addressHouseStreet,
+    addressBarangay: fields.addressBarangay,
+    addressCityMunicipality: fields.addressCityMunicipality,
+    addressProvince: fields.addressProvince,
+    addressZipCode: 'ABC',
+    securityQuestion: 'Question',
+    securityAnswer: 'Answer',
+    requireSeparatedAddress: true,
+  }), 'ZIP Code can only contain numbers.');
+});
+
 test('Google token verifier maps invalid credentials to an auth error', () => {
   const script = `
     process.env.GOOGLE_CLIENT_ID = 'test-google-client-id';
@@ -146,6 +233,21 @@ test('registration page exposes required markers, password restrictions, optiona
   assertIncludes(html, 'inviteToken: activeInviteToken', 'Registration submit payload omits invalid or expired invite tokens');
   assertIncludes(html, 'checkInvite();', 'Registration page validates invite tokens on load');
   assert.doesNotMatch(html, /You can still register, but this token will not be used/, 'Registration page does not promise invalid invite tokens will be ignored while still submitting them');
+});
+
+test('registration page exposes National ID OCR and separated address fields for self-registration', () => {
+  const html = readProjectFile('register.html');
+
+  assertIncludes(html, 'id="idImage"', 'Registration page exposes National ID image upload');
+  assertIncludes(html, 'Verify Your Identity (National ID)', 'Registration page shows National ID OCR section visibly');
+  assert.doesNotMatch(html, /<div\b(?=[^>]*\bid=["']legacySelfRegistrationProfileFields["'])(?=[^>]*\s+hidden(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?(?=[\s>]))[^>]*>/i, 'Full patient profile fields are not hidden behind the legacy wrapper');
+  assertIncludes(html, 'id="addressHouseStreet"', 'Registration page has House/Street address field');
+  assertIncludes(html, 'id="addressBarangay"', 'Registration page has Barangay address field');
+  assertIncludes(html, 'id="addressCityMunicipality"', 'Registration page has City/Municipality address field');
+  assertIncludes(html, 'id="addressProvince"', 'Registration page has Province address field');
+  assertIncludes(html, 'id="addressZipCode"', 'Registration page has ZIP Code address field');
+  assertIncludes(html, 'splitOcrAddress', 'Registration page attempts best-effort OCR address splitting');
+  assertIncludes(html, 'Please upload a clear physical Philippine National ID or fill the form manually.', 'OCR failure copy preserves manual registration path');
 });
 
 test('frontend exposes Google Identity Services sign-in when configured', () => {
@@ -364,18 +466,23 @@ test('review evidence documents are present and pending adviser confirmation', (
   assertIncludes(changesApproval, 'Implemented Change Matrix', 'Change approval doc maps changes to implementation evidence');
 });
 
-test('patient self-registration is staged before medical profile persistence', () => {
+test('patient self-registration persists pending profile details before approval', () => {
   const serverSource = readProjectFile('server.js');
   const registerRoute = extractRouteBlock(serverSource, "app.post('/api/register'", 'Registration route is present');
   const adminStatusRoute = extractRouteBlock(serverSource, "app.post('/api/admin/users/:id/status'", 'Admin status route is present');
   const registerHtml = readProjectFile('register.html');
-  const registrationPayload = extractBetween(registerHtml, 'const payload = {', "const resp = await apiFetch('/api/register'", 'Registration submit payload is present before api/register');
+  const registrationPayloadStart = registerHtml.indexOf('const payload = {');
+  const registrationApiCallStart = registerHtml.indexOf("apiFetch('/api/register'");
+  const registrationPayload = extractBraceBlock(registerHtml, 'const payload = {', 'Registration submit payload is present before api/register');
+  const registrationApiRequest = extractBraceBlock(registerHtml, "apiFetch('/api/register', {", 'Registration api/register request options are present');
 
   assert.ok(
     registerRoute.indexOf('const verificationUrl = role === \'patient\' ? getVerificationUrl(req, verificationToken) : null;') < registerRoute.indexOf('const user = await db.createUser'),
     'Registration validates verification URL before creating the pending user'
   );
   assertIncludes(serverSource, 'function shouldExposeLocalVerificationLink(req)', 'Server gates local verification link exposure');
+  assert.ok(registrationPayloadStart < registrationApiCallStart, 'Registration payload is built before the api/register request');
+  assertIncludes(registrationApiRequest, 'body: JSON.stringify(payload)', 'Registration api/register request sends the payload object');
   assertIncludes(registerRoute, 'shouldExposeLocalVerificationLink(req) ? verificationUrl : undefined', 'Registration only returns verification URL for local no-SMTP testing');
   assertIncludes(registerRoute, 'privacyConsent', 'Registration route requires privacy consent input');
   assertIncludes(registerRoute, 'req.body.privacyConsent !== true', 'Public registration requires strict boolean privacy consent');
@@ -387,12 +494,44 @@ test('patient self-registration is staged before medical profile persistence', (
   assertIncludes(registerRoute, "status: 'pending'", 'Public patient registration starts pending');
   assertIncludes(registerRoute, 'user: toPublicUser(user)', 'Registration response returns sanitized user data');
   assert.doesNotMatch(registerRoute, /\n\s*user,\s*\n/, 'Registration response does not return raw createUser result with verification token');
-  assert.doesNotMatch(registerRoute, /db\.createPatientProfile\(/, 'Self-registration does not save patient profile details before verification and approval');
+  const normalizedAddressMatch = /const\s+([A-Za-z_$][\w$]*)\s*=\s*normalizePatientRegistrationAddress\(req\.body\);/.exec(registerRoute);
+  assert.ok(normalizedAddressMatch, 'Self-registration composes separated address fields before persistence');
+  const normalizedAddressVariable = normalizedAddressMatch[1];
+  const selfRegistrationProfileCreate = extractBraceBlock(registerRoute, 'db.createPatientProfile({', 'Self-registration saves patient profile details with the pending registration');
+  assertMatches(selfRegistrationProfileCreate, /\buserId:\s*user\.id\b/, 'Self-registration links the pending profile to the created user');
+  assertMatches(selfRegistrationProfileCreate, /\bfirstName:\s*String\(firstName\)\.trim\(\)/, 'Self-registration persists first name in the profile');
+  assertMatches(selfRegistrationProfileCreate, /\blastName:\s*String\(lastName\)\.trim\(\)/, 'Self-registration persists last name in the profile');
+  ['address', 'addressHouseStreet', 'addressBarangay', 'addressCityMunicipality', 'addressProvince', 'addressZipCode'].forEach((fieldName) => {
+    assertMatches(
+      selfRegistrationProfileCreate,
+      new RegExp(`\\b${fieldName}:\\s*${escapeRegExp(normalizedAddressVariable)}\\.${fieldName}\\b`),
+      `Self-registration passes normalized ${fieldName} to createPatientProfile`
+    );
+  });
   assertIncludes(serverSource, "app.post('/api/patient/profile-completion'", 'Patient profile completion endpoint exists');
   assertIncludes(adminStatusRoute, 'email_verified', 'Admin activation checks patient email verification state');
   assertIncludes(adminStatusRoute, 'Verify the patient email before activating this account.', 'Admin activation rejects unverified self-registered patients');
-  assertIncludes(registerHtml, 'Account Verification First', 'Registration page explains staged account verification first');
-  assert.doesNotMatch(registrationPayload, /\b(?:firstName|lastName|dateOfBirth|securityQuestion|securityAnswer)\s*:/, 'Registration payload no longer submits medical identity fields to api/register');
+  [
+    'firstName',
+    'middleName',
+    'lastName',
+    'suffix',
+    'dateOfBirth',
+    'sex',
+    'civilStatus',
+    'addressHouseStreet',
+    'addressBarangay',
+    'addressCityMunicipality',
+    'addressProvince',
+    'addressZipCode',
+    'mobile',
+    'idNumber',
+    'philhealthNumber',
+    'securityQuestion',
+    'securityAnswer',
+  ].forEach((fieldName) => {
+    assertMatches(registrationPayload, new RegExp(`\\b${fieldName}:`), `Registration payload submits ${fieldName} to api/register`);
+  });
 });
 
 test('patient profile completion fixes SQL and validates medical identity fields', () => {
@@ -400,6 +539,19 @@ test('patient profile completion fixes SQL and validates medical identity fields
   const serverSource = readProjectFile('server.js');
   const createPatientProfile = extractBetween(dbSource, 'async function createPatientProfile', 'async function createConsultation', 'createPatientProfile function is present');
   const patientInsertColumns = extractBetween(createPatientProfile, 'INSERT INTO patients (', ') VALUES', 'Patient insert column list is present');
+  const patientInsertCall = extractBetween(createPatientProfile, 'await run(', '  return {', 'Patient insert call is present');
+  const patientInsertValuesMatch = /VALUES\s*\([\s\S]*?\)`\s*,\s*\[([\s\S]*?)\]\s*\)/.exec(patientInsertCall);
+  assert.ok(patientInsertValuesMatch, 'Patient insert values list is present');
+  const patientInsertColumnList = patientInsertColumns
+    .replace(/^[\s\S]*?\(/, '')
+    .split(',')
+    .map((columnName) => columnName.trim())
+    .filter(Boolean);
+  const patientInsertValueList = patientInsertValuesMatch[1]
+    .split(',')
+    .map((valueExpression) => valueExpression.trim())
+    .filter(Boolean);
+  const patientProfileReturn = extractBraceBlock(createPatientProfile, 'return {', 'createPatientProfile return object is present');
   const completionRoute = extractRouteBlock(serverSource, "app.post('/api/patient/profile-completion'", 'Patient profile completion route is present');
   const validationFunction = extractFunctionBlock(serverSource, 'getPatientInputValidationMessage');
   const profileUpdateRoute = extractRouteBlock(serverSource, "app.put('/api/profile'", 'Patient profile update route is present');
@@ -408,6 +560,48 @@ test('patient profile completion fixes SQL and validates medical identity fields
   const adminHtml = readProjectFile('admin-dashboard.html');
   const adminUsersRoute = extractRouteBlock(serverSource, "app.post('/api/admin/users'", 'Admin create-user route is present');
 
+  assertIncludes(dbSource, 'address_house_street TEXT', 'Database stores House/Street address component');
+  assertIncludes(dbSource, 'address_barangay TEXT', 'Database stores Barangay address component');
+  assertIncludes(dbSource, 'address_city_municipality TEXT', 'Database stores City/Municipality address component');
+  assertIncludes(dbSource, 'address_province TEXT', 'Database stores Province address component');
+  assertIncludes(dbSource, 'address_zip_code TEXT', 'Database stores ZIP Code address component');
+  assertIncludes(dbSource, 'ALTER TABLE patients ADD COLUMN IF NOT EXISTS address_house_street TEXT;', 'Database migration adds House/Street address component');
+  assertIncludes(dbSource, 'ALTER TABLE patients ADD COLUMN IF NOT EXISTS address_barangay TEXT;', 'Database migration adds Barangay address component');
+  assertIncludes(dbSource, 'ALTER TABLE patients ADD COLUMN IF NOT EXISTS address_city_municipality TEXT;', 'Database migration adds City/Municipality address component');
+  assertIncludes(dbSource, 'ALTER TABLE patients ADD COLUMN IF NOT EXISTS address_province TEXT;', 'Database migration adds Province address component');
+  assertIncludes(dbSource, 'ALTER TABLE patients ADD COLUMN IF NOT EXISTS address_zip_code TEXT;', 'Database migration adds ZIP Code address component');
+  assertIncludes(patientInsertColumns, 'address_house_street', 'Patient insert includes House/Street column');
+  assertIncludes(patientInsertColumns, 'address_barangay', 'Patient insert includes Barangay column');
+  assertIncludes(patientInsertColumns, 'address_city_municipality', 'Patient insert includes City/Municipality column');
+  assertIncludes(patientInsertColumns, 'address_province', 'Patient insert includes Province column');
+  assertIncludes(patientInsertColumns, 'address_zip_code', 'Patient insert includes ZIP Code column');
+  assertIncludes(createPatientProfile, 'addressHouseStreet', 'createPatientProfile accepts House/Street field');
+  assertIncludes(createPatientProfile, 'addressBarangay', 'createPatientProfile accepts Barangay field');
+  assertIncludes(createPatientProfile, 'addressCityMunicipality', 'createPatientProfile accepts City/Municipality field');
+  assertIncludes(createPatientProfile, 'addressProvince', 'createPatientProfile accepts Province field');
+  assertIncludes(createPatientProfile, 'addressZipCode', 'createPatientProfile accepts ZIP Code field');
+  assertIncludes(patientInsertCall, 'addressHouseStreet || null', 'Patient insert stores House/Street value');
+  assertIncludes(patientInsertCall, 'addressBarangay || null', 'Patient insert stores Barangay value');
+  assertIncludes(patientInsertCall, 'addressCityMunicipality || null', 'Patient insert stores City/Municipality value');
+  assertIncludes(patientInsertCall, 'addressProvince || null', 'Patient insert stores Province value');
+  assertIncludes(patientInsertCall, 'addressZipCode || null', 'Patient insert stores ZIP Code value');
+  [
+    ['address_house_street', 'addressHouseStreet || null'],
+    ['address_barangay', 'addressBarangay || null'],
+    ['address_city_municipality', 'addressCityMunicipality || null'],
+    ['address_province', 'addressProvince || null'],
+    ['address_zip_code', 'addressZipCode || null'],
+  ].forEach(([columnName, valueExpression]) => {
+    const columnIndex = patientInsertColumnList.indexOf(columnName);
+    const valueIndex = patientInsertValueList.indexOf(valueExpression);
+    assert.notEqual(columnIndex, -1, `Patient insert includes ${columnName} column`);
+    assert.equal(valueIndex, columnIndex, `Patient insert maps ${columnName} to ${valueExpression}`);
+  });
+  assertIncludes(patientProfileReturn, 'addressHouseStreet: addressHouseStreet || null', 'createPatientProfile returns House/Street field');
+  assertIncludes(patientProfileReturn, 'addressBarangay: addressBarangay || null', 'createPatientProfile returns Barangay field');
+  assertIncludes(patientProfileReturn, 'addressCityMunicipality: addressCityMunicipality || null', 'createPatientProfile returns City/Municipality field');
+  assertIncludes(patientProfileReturn, 'addressProvince: addressProvince || null', 'createPatientProfile returns Province field');
+  assertIncludes(patientProfileReturn, 'addressZipCode: addressZipCode || null', 'createPatientProfile returns ZIP Code field');
   assert.doesNotMatch(patientInsertColumns, /mobile \|\| null,/, 'Patient insert column list uses mobile column, not mobile expression');
   assertMatches(patientInsertColumns, /\n\s+mobile,\s*\n\s+date_of_birth,/, 'Patient insert column list includes mobile before date_of_birth');
   assertMatches(createPatientProfile, /\n\s+mobile \|\| null,\s*\n\s+dateOfBirth,/, 'Patient insert parameters store optional mobile as null value');

@@ -174,6 +174,11 @@ await run(`
       civil_status TEXT NOT NULL,
       address TEXT NOT NULL,
       address2 TEXT,
+      address_house_street TEXT,
+      address_barangay TEXT,
+      address_city_municipality TEXT,
+      address_province TEXT,
+      address_zip_code TEXT,
       philhealth_number TEXT,
       id_type TEXT,
       national_id_number TEXT,
@@ -188,6 +193,11 @@ await run(`
   await run(`ALTER TABLE patients ADD COLUMN IF NOT EXISTS disability TEXT;`);
   await run(`ALTER TABLE patients ADD COLUMN IF NOT EXISTS id_type TEXT;`);
   await run(`ALTER TABLE patients ADD COLUMN IF NOT EXISTS address2 TEXT;`);
+  await run(`ALTER TABLE patients ADD COLUMN IF NOT EXISTS address_house_street TEXT;`);
+  await run(`ALTER TABLE patients ADD COLUMN IF NOT EXISTS address_barangay TEXT;`);
+  await run(`ALTER TABLE patients ADD COLUMN IF NOT EXISTS address_city_municipality TEXT;`);
+  await run(`ALTER TABLE patients ADD COLUMN IF NOT EXISTS address_province TEXT;`);
+  await run(`ALTER TABLE patients ADD COLUMN IF NOT EXISTS address_zip_code TEXT;`);
   await run(`ALTER TABLE patients ADD COLUMN IF NOT EXISTS national_id_number TEXT;`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified INTEGER NOT NULL DEFAULT 1;`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verification_token TEXT;`);
@@ -540,7 +550,7 @@ async function getInviteByToken(token) {
 }
 
 async function markInviteUsed(token) {
-  return run(`UPDATE invites SET used = 1 WHERE token = ?`, [token]);
+  return run(`UPDATE invites SET used = 1 WHERE token = ? AND used = 0`, [token]);
 }
 
 async function revokePublicRegistrationInvites() {
@@ -570,6 +580,11 @@ async function createPatientProfile({
   civilStatus,
   address,
   address2,
+  addressHouseStreet,
+  addressBarangay,
+  addressCityMunicipality,
+  addressProvince,
+  addressZipCode,
   philhealthNumber,
   idType,
   nationalIdNumber,
@@ -596,13 +611,18 @@ async function createPatientProfile({
       civil_status,
       address,
       address2,
+      address_house_street,
+      address_barangay,
+      address_city_municipality,
+      address_province,
+      address_zip_code,
       philhealth_number,
       id_type,
       national_id_number,
       security_question,
       security_answer,
       created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       userId,
       patientId,
@@ -619,6 +639,11 @@ async function createPatientProfile({
       civilStatus,
       address,
       address2 || null,
+      addressHouseStreet || null,
+      addressBarangay || null,
+      addressCityMunicipality || null,
+      addressProvince || null,
+      addressZipCode || null,
       philhealthNumber || null,
       idType || null,
       nationalIdNumber || null,
@@ -644,6 +669,11 @@ async function createPatientProfile({
     civilStatus,
     address,
     address2: address2 || null,
+    addressHouseStreet: addressHouseStreet || null,
+    addressBarangay: addressBarangay || null,
+    addressCityMunicipality: addressCityMunicipality || null,
+    addressProvince: addressProvince || null,
+    addressZipCode: addressZipCode || null,
     philhealthNumber: philhealthNumber || null,
     idType: idType || null,
     nationalIdNumber: nationalIdNumber || null,

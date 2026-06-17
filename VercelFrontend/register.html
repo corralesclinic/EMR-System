@@ -56,22 +56,10 @@
 
         <div id="googleRegistrationPanel" class="provider-setup-note" hidden>
           <strong>Google patient account:</strong>
-          <p>Create a patient account with Google. The clinic must still approve it before profile completion.</p>
+          <p>Create a patient account with Google. The clinic must still approve it before you can sign in.</p>
           <div id="googleRegistrationButton"></div>
         </div>
 
-        <div class="provider-setup-note">
-          <strong>Account Verification First:</strong> Create your account and verify your email first. The clinic will approve your account before patient identity and medical profile details are saved.
-        </div>
-
-        <section id="postApprovalProfileNote" class="privacy-notice" aria-labelledby="profileAfterApprovalTitle">
-          <div class="privacy-notice__content">
-            <h2 id="profileAfterApprovalTitle">Profile Details After Approval</h2>
-            <p>Your National ID, address, date of birth, contact details, and medical security answers will be completed after your email is verified and the clinic activates your account.</p>
-          </div>
-        </section>
-
-        <div id="legacySelfRegistrationProfileFields" hidden>
         <!-- ID Scanning Section -->
         <h2>Verify Your Identity (National ID)</h2>
         <p class="hint" style="margin-bottom: 1rem;">Upload a photo of your National ID (PhilID) to auto-fill your information.</p>
@@ -161,23 +149,42 @@
           </select>
         </div>
 
+        <h2>Address Information</h2>
+
         <div class="field">
-          <label for="address">Address 1 <span class="required-marker">*</span></label>
-          <input type="text" id="address" name="address" required />
+          <label for="addressHouseStreet">House/Street <span class="required-marker">*</span></label>
+          <input type="text" id="addressHouseStreet" name="addressHouseStreet" required />
         </div>
 
         <div class="field">
-          <label for="address2">Address 2</label>
-          <input type="text" id="address2" name="address2" />
+          <label for="addressBarangay">Barangay <span class="required-marker">*</span></label>
+          <input type="text" id="addressBarangay" name="addressBarangay" required />
         </div>
+
+        <div class="field">
+          <label for="addressCityMunicipality">City/Municipality <span class="required-marker">*</span></label>
+          <input type="text" id="addressCityMunicipality" name="addressCityMunicipality" required />
+        </div>
+
+        <div class="field">
+          <label for="addressProvince">Province <span class="required-marker">*</span></label>
+          <input type="text" id="addressProvince" name="addressProvince" required />
+        </div>
+
+        <div class="field">
+          <label for="addressZipCode">ZIP Code</label>
+          <input type="text" id="addressZipCode" name="addressZipCode" inputmode="numeric" pattern="[0-9]*" />
+        </div>
+
+        <h2>Contact and ID Numbers</h2>
 
         <div class="field">
           <label for="mobile">Mobile Number <span style="color: var(--muted); font-weight: 400;">(optional)</span></label>
           <input type="tel" id="mobile" name="mobile" inputmode="numeric" pattern="[0-9]*" />
         </div>
 
-        <div class="field" style="display: none;">
-          <label for="idNumber">ID Number</label>
+        <div class="field">
+          <label for="idNumber">National ID Number (optional)</label>
           <input type="text" id="idNumber" name="idNumber" inputmode="numeric" pattern="[0-9]*" />
         </div>
 
@@ -197,7 +204,6 @@
         <div class="field">
           <label for="securityAnswer">Security Answer <span class="required-marker">*</span></label>
           <input type="text" id="securityAnswer" name="securityAnswer" required />
-        </div>
         </div>
 
         <!-- Data Privacy Notice -->
@@ -286,7 +292,7 @@
         const data = await resp.json();
         if (!data.success) throw new Error(data.message || 'Google registration failed.');
         registrationSubmitted = true;
-        await showAppAlert(data.message || 'Google account submitted for clinic approval.', {
+        await showAppAlert(data.message || 'Google account submitted for clinic approval. To include National ID OCR and profile details now, use the full registration form.', {
           variant: 'success',
           title: 'Registration Submitted',
         });
@@ -440,7 +446,7 @@
             if (!resp.ok || !data.success) {
               const rawMessage = data.message || 'ID scanning failed.';
               const message = /wrong type|does not appear|national id|philippine identification/i.test(rawMessage)
-                ? 'Invalid ID. Please upload a Philippine National ID.'
+                ? 'Please upload a clear physical Philippine National ID or fill the form manually.'
                 : rawMessage;
               await showAppAlert(message, {
                 variant: 'error',
@@ -472,6 +478,15 @@
         setHint(`❌ OCR error: ${err.message}`, true);
         doneCapturingBtn.disabled = false;
       }
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
 
     function normalizeOcrAddress(address) {
@@ -511,6 +526,57 @@
       return address.trim();
     }
 
+    function splitOcrAddress(address) {
+      const text = normalizeOcrAddress(address || '').replace(/\s+/g, ' ').trim();
+      if (!text) {
+        return {
+          addressHouseStreet: '',
+          addressBarangay: '',
+          addressCityMunicipality: '',
+          addressProvince: '',
+          addressZipCode: '',
+        };
+      }
+
+      const zipMatch = text.match(/\b(\d{4})\b\s*$/);
+      const addressZipCode = zipMatch ? zipMatch[1] : '';
+      const withoutZip = addressZipCode ? text.replace(new RegExp(`\\s*${addressZipCode}\\s*$`), '').trim() : text;
+      const parts = withoutZip.split(',').map(part => part.trim()).filter(Boolean);
+      const barangayIndex = parts.findIndex(part => /\b(?:BARANGAY|BRGY\.?|BGY\.?)\b/i.test(part));
+      let cityIndex = parts.findIndex(part => /\b(?:CITY|MUNICIPALITY)\b/i.test(part));
+      let provinceIndex = parts.length > 1 ? parts.length - 1 : -1;
+      if (cityIndex < 0) {
+        const partsAfterBarangay = barangayIndex >= 0 ? parts.length - barangayIndex - 1 : parts.length;
+        if (barangayIndex >= 0 && partsAfterBarangay >= 2) {
+          cityIndex = parts.length - 2;
+        } else if (barangayIndex >= 0 && partsAfterBarangay === 1) {
+          cityIndex = parts.length - 1;
+          provinceIndex = -1;
+        } else if (parts.length >= 3) {
+          cityIndex = parts.length - 2;
+        } else if (parts.length === 2) {
+          cityIndex = parts.length - 1;
+          provinceIndex = -1;
+        }
+      }
+      if (cityIndex === provinceIndex) {
+        provinceIndex = -1;
+      }
+      const addressBarangay = barangayIndex >= 0 ? parts[barangayIndex] : '';
+      const addressCityMunicipality = cityIndex >= 0 ? parts[cityIndex] : '';
+      const addressProvince = provinceIndex >= 0 ? parts[provinceIndex] : '';
+      const used = new Set([barangayIndex, cityIndex, provinceIndex].filter(index => index >= 0));
+      const addressHouseStreet = parts.filter((_, index) => !used.has(index)).join(', ') || withoutZip;
+
+      return {
+        addressHouseStreet,
+        addressBarangay,
+        addressCityMunicipality,
+        addressProvince: addressProvince === addressCityMunicipality ? '' : addressProvince,
+        addressZipCode,
+      };
+    }
+
     function normalizeOcrData(data) {
       const normalized = { ...data };
       normalized.address = normalizeOcrAddress(normalized.address);
@@ -527,39 +593,48 @@
 
     function showOcrConfirmationModal(data) {
       data = normalizeOcrData(data);
+      const addressParts = splitOcrAddress(data.address);
+      const sexDisplay = data.sex ? (data.sex === 'male' ? 'Male' : 'Female') : '(not extracted)';
       // Populate modal with extracted details - show name fields separately
       modalDetails.innerHTML = `
         <div style="border-bottom: 1px solid rgba(0,0,0,0.1); padding-bottom: 0.75rem;">
           <strong style="color: var(--primary);">First Name</strong>
-          <div style="color: var(--text-primary);">${data.firstName || '(not extracted)'}</div>
+          <div style="color: var(--text-primary);">${escapeHtml(data.firstName || '(not extracted)')}</div>
         </div>
         <div style="border-bottom: 1px solid rgba(0,0,0,0.1); padding-bottom: 0.75rem;">
           <strong style="color: var(--primary);">Middle Name</strong>
-          <div style="color: var(--text-primary);">${data.middleName || '(not extracted)'}</div>
+          <div style="color: var(--text-primary);">${escapeHtml(data.middleName || '(not extracted)')}</div>
         </div>
         <div style="border-bottom: 1px solid rgba(0,0,0,0.1); padding-bottom: 0.75rem;">
           <strong style="color: var(--primary);">Last Name</strong>
-          <div style="color: var(--text-primary);">${data.lastName || '(not extracted)'}</div>
+          <div style="color: var(--text-primary);">${escapeHtml(data.lastName || '(not extracted)')}</div>
         </div>
         <div style="border-bottom: 1px solid rgba(0,0,0,0.1); padding-bottom: 0.75rem;">
           <strong style="color: var(--primary);">Date of Birth</strong>
-          <div style="color: var(--text-primary);">${data.dateOfBirth || '(not extracted)'}</div>
+          <div style="color: var(--text-primary);">${escapeHtml(data.dateOfBirth || '(not extracted)')}</div>
         </div>
         <div style="display: none;">
           <strong style="display: none;">Age</strong>
-          <div style="display: none;">${data.age || ''}</div>
+          <div style="display: none;">${escapeHtml(data.age || '')}</div>
         </div>
         <div style="border-bottom: 1px solid rgba(0,0,0,0.1); padding-bottom: 0.75rem;">
           <strong style="color: var(--primary);">Sex</strong>
-          <div style="color: var(--text-primary);">${data.sex ? (data.sex === 'male' ? 'Male' : 'Female') : '(not extracted)'}</div>
+          <div style="color: var(--text-primary);">${escapeHtml(sexDisplay)}</div>
         </div>
         <div style="border-bottom: 1px solid rgba(0,0,0,0.1); padding-bottom: 0.75rem;">
           <strong style="color: var(--primary);">Address</strong>
-          <div style="color: var(--text-primary);">${data.address || '(not extracted)'}</div>
+          <div style="color: var(--text-primary);">${escapeHtml(data.address || '(not extracted)')}</div>
+          <div style="color: var(--text-secondary); font-size: 0.85rem; margin-top: 0.35rem;">
+            House/Street: ${escapeHtml(addressParts.addressHouseStreet || '(review manually)')}<br />
+            Barangay: ${escapeHtml(addressParts.addressBarangay || '(review manually)')}<br />
+            City/Municipality: ${escapeHtml(addressParts.addressCityMunicipality || '(review manually)')}<br />
+            Province: ${escapeHtml(addressParts.addressProvince || '(review manually)')}<br />
+            ZIP Code: ${escapeHtml(addressParts.addressZipCode || '(optional)')}
+          </div>
         </div>
         <div>
           <strong style="color: var(--primary);">ID Number</strong>
-          <div style="color: var(--text-primary);">${data.idNumber || '(not extracted)'}</div>
+          <div style="color: var(--text-primary);">${escapeHtml(data.idNumber || '(not extracted)')}</div>
         </div>
       `;
 
@@ -582,7 +657,14 @@
       if (data.dateOfBirth) document.getElementById('dateOfBirth').value = data.dateOfBirth;
       syncAgeFromDateOfBirth(false);
       if (data.sex) document.getElementById('sex').value = data.sex;
-      if (data.address) document.getElementById('address').value = data.address;
+      if (data.address) {
+        const addressParts = splitOcrAddress(data.address);
+        document.getElementById('addressHouseStreet').value = addressParts.addressHouseStreet;
+        document.getElementById('addressBarangay').value = addressParts.addressBarangay;
+        document.getElementById('addressCityMunicipality').value = addressParts.addressCityMunicipality;
+        document.getElementById('addressProvince').value = addressParts.addressProvince;
+        document.getElementById('addressZipCode').value = sanitizeNumericInput(addressParts.addressZipCode);
+      }
       if (data.idNumber) document.getElementById('idNumber').value = sanitizeNumericInput(data.idNumber);
     }
 
@@ -631,7 +713,7 @@
 
     async function checkInvite() {
       if (!inviteToken) {
-        setHint('Create your account first. Profile details will be completed after email verification and clinic approval.', false);
+        setHint('Complete registration with your profile details. OCR is optional; you can fill the form manually.', false);
         return;
       }
 
@@ -675,14 +757,41 @@
         'email',
         'password',
         'confirmPassword',
+        'firstName',
+        'lastName',
+        'dateOfBirth',
+        'sex',
+        'civilStatus',
+        'addressHouseStreet',
+        'addressBarangay',
+        'addressCityMunicipality',
+        'addressProvince',
+        'securityQuestion',
+        'securityAnswer',
       ];
+      const requiredLabels = {
+        email: 'Email Address',
+        password: 'Password',
+        confirmPassword: 'Confirm Password',
+        firstName: 'First Name',
+        lastName: 'Last Name',
+        dateOfBirth: 'Date of Birth',
+        sex: 'Sex',
+        civilStatus: 'Civil Status',
+        addressHouseStreet: 'House/Street',
+        addressBarangay: 'Barangay',
+        addressCityMunicipality: 'City/Municipality',
+        addressProvince: 'Province',
+        securityQuestion: 'Security Question',
+        securityAnswer: 'Security Answer',
+      };
 
       const missing = [];
       requiredIds.forEach((id) => {
         const el = document.getElementById(id);
         if (!el) return;
         const value = el.value?.toString().trim();
-        if (!value) missing.push(id);
+        if (!value) missing.push({ id, label: requiredLabels[id] || id });
       });
       return missing;
     }
@@ -718,7 +827,7 @@
     }
 
     ['firstName', 'middleName', 'lastName'].forEach(id => bindInputSanitizer(id, sanitizeNameInput));
-    ['mobile', 'idNumber', 'philhealthNumber'].forEach(id => bindInputSanitizer(id, sanitizeNumericInput));
+    ['mobile', 'idNumber', 'philhealthNumber', 'addressZipCode'].forEach(id => bindInputSanitizer(id, sanitizeNumericInput));
 
     function calculateAgeFromDob(dob) {
       if (!dob) return '';
@@ -795,8 +904,8 @@
 
       const missing = validateRegistrationFields();
       if (missing.length > 0) {
-        setHint(`❌ Missing required fields: ${missing.join(', ')}`, true);
-        document.getElementById(missing[0]).focus();
+        setHint(`❌ Missing required fields: ${missing.map((field) => field.label).join(', ')}`, true);
+        document.getElementById(missing[0].id).focus();
         return;
       }
 
@@ -807,6 +916,23 @@
         privacyConsent: document.getElementById('dataPrivacyConsent').checked,
         displayName: email.split('@')[0],
         inviteToken: activeInviteToken,
+        firstName: document.getElementById('firstName').value.trim(),
+        middleName: document.getElementById('middleName').value.trim(),
+        lastName: document.getElementById('lastName').value.trim(),
+        suffix: document.getElementById('suffix').value.trim(),
+        mobile: document.getElementById('mobile').value.trim(),
+        dateOfBirth: document.getElementById('dateOfBirth').value,
+        sex: document.getElementById('sex').value,
+        civilStatus: document.getElementById('civilStatus').value,
+        addressHouseStreet: document.getElementById('addressHouseStreet').value.trim(),
+        addressBarangay: document.getElementById('addressBarangay').value.trim(),
+        addressCityMunicipality: document.getElementById('addressCityMunicipality').value.trim(),
+        addressProvince: document.getElementById('addressProvince').value.trim(),
+        addressZipCode: document.getElementById('addressZipCode').value.trim(),
+        philhealthNumber: document.getElementById('philhealthNumber').value.trim(),
+        idNumber: document.getElementById('idNumber').value.trim(),
+        securityQuestion: document.getElementById('securityQuestion').value.trim(),
+        securityAnswer: document.getElementById('securityAnswer').value.trim(),
       };
 
       try {
